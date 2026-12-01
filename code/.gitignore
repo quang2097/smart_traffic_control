@@ -13,3 +13,6 @@ Android/android/app/src/main/assets/capacitor.config.json
 Android/android/app/src/main/assets/capacitor.plugins.json
 *.log
 Web/backend/cameras.local.json
+Simulation/.build/
+Simulation/.venv/
+Simulation/.runtime/

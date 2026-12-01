@@ -1,5 +1,7 @@
 # Smart Traffic desktop
 
+**Mô phỏng bản đồ** runs the submodule's native engine locally through IPC. Import a matching PNG/`.nodes`/`.signals` set and optionally the training notebook's `.pt`/`.onnx` deployment policy. Build the engine with `npm run build:simulation`; policy mode needs a local Python environment. Packaging includes the native engine and loader. See [simulation setup and model contract](../Simulation/README.md).
+
 Electron application using the shared web interface and the existing backend. See the [client setup and connection guide](../README.md).
 
 Install dependencies in `Web/frontend` and `Desktop`, then run `npm start` here. Run `npm run dist` for the Windows installer or `npm run pack` for the unpacked app. Use the app's connection panel to choose `http://localhost:3000`, a LAN backend, or an HTTPS tunnel.

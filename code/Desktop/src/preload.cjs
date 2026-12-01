@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('desktopTraffic', {
+  simulation: (operation, body) => ipcRenderer.invoke('traffic:simulation', operation, body),
   aiDemoVersion: 1,
   onAiPause: callback => {
     const listener = () => callback();

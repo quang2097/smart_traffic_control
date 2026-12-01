@@ -1,0 +1,25 @@
+.sim-heading { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px; }
+.sim-heading h3 { font-size:24px;margin:10px 0; }
+.sim-heading p,.sim-companion p { font-size:12px;line-height:1.8;color:#60776b; }
+.sim-companion { padding:16px;margin:18px 0;border:1px solid #c6d6cb;border-radius:10px; }
+.sim-files,.sim-settings { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0; }
+#traffic-simulation label { display:grid;gap:8px;font-size:12px;line-height:1.7;min-width:0; }
+#traffic-simulation input[type=file] { width:100%;padding:10px;border:1px solid #d3dfd4;border-radius:7px;background:white; }
+#traffic-simulation button:not(.primary) { padding:10px 14px;border:1px solid #c4d4c5;border-radius:7px;background:#f4f7f0;color:#214e39;min-height:44px; }
+#sim-status { font-size:13px;line-height:1.8;overflow-wrap:anywhere; }
+#sim-status.traffic-error { color:#a03f2c; }
+.sim-toolbar { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0; }
+.sim-toolbar label { display:flex!important;align-items:center;gap:8px; }
+.sim-toolbar select { width:auto; }
+.sim-toolbar .check input { width:auto; }
+.sim-viewport { position:relative;border:1px solid #c4d4c5;border-radius:12px;overflow:hidden;background:#152e28; }
+#sim-canvas { display:block;width:100%;height:auto;touch-action:none;cursor:grab; }
+#sim-empty { position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#d6e9c3;pointer-events:none;text-align:center; }
+#sim-empty[hidden] { display:none; }
+.sim-metrics { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px; }
+.sim-metrics div,.sim-groups article { padding:16px;border:1px solid #d6e2d5;border-radius:9px;background:white; }
+.sim-metrics span { display:block;font-size:11px;color:#6b7c70;margin-bottom:10px; }
+.sim-metrics strong { font-size:23px; }
+.sim-groups { display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0; }
+.sim-groups p { font-size:12px;line-height:1.8; }
+@media(max-width:600px) { .sim-files,.sim-settings,.sim-groups { grid-template-columns:1fr; }.sim-metrics { grid-template-columns:1fr 1fr; }.sim-heading h3 { font-size:21px; } }

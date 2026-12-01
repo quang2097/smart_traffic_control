@@ -1,0 +1,10 @@
+{
+  "name": "smart-traffic-simulation",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "setup:python": "node scripts/setup-python.mjs",
+    "start": "node runtime/companion.cjs",
+    "test": "node --test tests/*.test.cjs"
+  }
+}

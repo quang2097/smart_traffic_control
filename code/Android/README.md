@@ -1,5 +1,7 @@
 # Smart Traffic Android
 
+**Mô phỏng bản đồ** uploads the selected PNG/`.nodes`/`.signals` scenario and optional training-notebook deployment policy to the authenticated backend. The server runs the simulation and policy; the app displays state and pauses advancement in the background. The server needs the built simulation runtime and policy dependencies. See [simulation setup and model contract](../Simulation/README.md). Run `npm run test:simulation` against a disposable emulator and test database for the native workflow check.
+
 Capacitor Android application using the shared web interface and native HTTP/cookie transport. See the [client setup and connection guide](../README.md).
 
 Install dependencies in `Web/frontend` and `Android`, then run `npm run build` here for a debug APK, or `npm run sync` and `npm run open` to work in Android Studio. Java 21 and Android SDK 36 are required. The default backend is `http://10.0.2.2:3000` for the Android emulator; a physical phone needs the backend PC's LAN address or USB port reversal. Change this in the app's connection panel.

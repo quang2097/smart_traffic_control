@@ -6,6 +6,7 @@ type Result = { status: number; data: any };
 declare global {
   interface Window {
     desktopTraffic?: {
+      simulation?: (operation: string, body?: unknown) => Promise<any>;
       request: (base: string, path: string, body?: unknown) => Promise<Result>;
       aiDemoVersion?: number;
       onAiPause?: (callback: () => void) => () => void;

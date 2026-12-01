@@ -1,4 +1,5 @@
 import { embeddedRouter } from "./embedded.js";
+import { simulationRouter } from './simulation.js';
 import { demoRouter } from "./demo.js";
 import express, {
   type Request,
@@ -89,6 +90,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 app.use("/api/demo", demoRouter(sessionToken));
+app.use('/api/simulation', simulationRouter(sessionToken));
 app.use(express.json({ limit: "8kb" }));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,

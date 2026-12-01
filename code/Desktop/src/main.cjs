@@ -5,12 +5,17 @@ const { existsSync } = require('node:fs');
 const { validateRequest, assetPath } = require('./policy.cjs');
 const { videoMedia } = require('./video-media.cjs');
 const { cameraMedia } = require('./camera-media.cjs');
+const { SimulationRuntime } = require(app.isPackaged ? path.join(process.resourcesPath,'simulation/runtime/runtime.cjs') : '../../Simulation/runtime/runtime.cjs');
+let simulations;
+let simulationCleanup=Promise.resolve(), simulationClosed=false, quitting=false;
 protocol.registerSchemesAsPrivileged([{ scheme: 'traffic', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 let window;
 const trusted = event => {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !event.senderFrame.url.startsWith('traffic://app/')) throw new Error('Untrusted request');
 };
 app.whenReady().then(() => {
+  simulations = new SimulationRuntime(app.isPackaged ? {directory:path.join(process.resourcesPath,'simulation')} : {});
+  ipcMain.handle('traffic:simulation', async(event,operation,body) => { trusted(event); return simulations.call('desktop-window',operation,body); });
   const apiSession = session.fromPartition('persist:smart-traffic-api');
   let backendOrigin;
   const videos = videoMedia(apiSession, () => backendOrigin);
@@ -51,6 +56,7 @@ app.whenReady().then(() => {
     } catch { return new Response('', { status: 400 }); }
   });
   const createWindow = () => {
+    if(simulationClosed){simulations=new SimulationRuntime(app.isPackaged?{directory:path.join(process.resourcesPath,'simulation')}:{});simulationClosed=false;}
     const testing = app.commandLine.hasSwitch('smoke-test');
     window = new BrowserWindow({ show: !testing, width: 1360, height: 900, minWidth: 360, minHeight: 640, backgroundColor: '#f9faf6', title: 'Smart Traffic', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, offscreen: testing, backgroundThrottling: !testing } });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -60,10 +66,11 @@ app.whenReady().then(() => {
     window.on('minimize', pauseMedia);
     window.on('hide', pauseMedia);
     window.loadURL('traffic://app/');
-    window.on('closed', () => { media.cancelAll(); videos.cancelAll(); window = null; });
+    window.on('closed', () => { media.cancelAll(); videos.cancelAll(); simulationClosed=true;simulationCleanup=simulations.close();window = null; });
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Smart Traffic', submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }]));
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', event => {if(quitting)return;event.preventDefault();quitting=true;void Promise.all([simulationCleanup,simulations?.close()]).finally(()=>app.quit());});

@@ -1,4 +1,5 @@
 import { app } from './app.js';
+import { stopSimulationRuntime } from './simulation.js';
 import { pool } from './db.js';
 import { createTemporaryAdmin, promptTemporaryAdmin, pruneTemporaryAdmins } from './temporary-admin.js';
 import type { Server } from 'node:http';
@@ -23,7 +24,7 @@ async function shutdown(exitCode = 0) {
   } catch (error) {
     console.error('Shutdown cleanup failed; startup will retry orphan cleanup:', (error as Error).message);
     exitCode = 1;
-  } finally { await pool.end(); process.exit(exitCode); }
+  } finally { await stopSimulationRuntime(); await pool.end(); process.exit(exitCode); }
 }
 process.on('SIGTERM', () => { void shutdown(); });
 process.on('SIGINT', () => { void shutdown(); });

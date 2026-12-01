@@ -5,6 +5,7 @@ import { mountDashboard, stopDashboard } from "./traffic";
 import { request, mountConnection } from "./connection";
 import { mountCameraViewer, stopCameraViewer } from './cameras';
 import { mountRecovery } from './recovery';
+import { mountSimulation, stopSimulation } from './simulation';
 type User = {
   id: string;
   name: string;
@@ -58,6 +59,7 @@ function creationFields() {
   return `<label for="name">Họ và tên</label><input id="name" name="name" autocomplete="off" required maxlength="200" placeholder="Họ tên người dùng"><label for="role">Vai trò</label><select id="role" name="role" required><option value="user">Người dùng</option><option value="admin">Quản trị viên</option></select>`;
 }
 function render() {
+  stopSimulation();
   stopAiDemo();
   stopDashboard();
   stopCameraViewer();
@@ -91,15 +93,19 @@ function render() {
     root.querySelector(".layout")!.classList.add("dashboard-layout");
     root.querySelector('.account')!.insertAdjacentHTML('afterend', `<nav class="workspace-nav" aria-label="Không gian làm việc"><button type="button" data-workspace="ai-workspace" aria-current="page">Video & AI demo</button><button type="button" data-workspace="traffic-dashboard">Điều khiển giao thông</button><button type="button" data-workspace="camera-observation">Camera</button></nav><section id="ai-workspace" aria-label="Video và AI demo"></section><section id="traffic-dashboard" aria-label="Điều khiển giao thông" hidden></section><section id="camera-observation" aria-label="Quan sát giao thông Hà Nội" hidden></section>`);
     mountAiDemo(root.querySelector('#ai-workspace')!, user.role);
-    let trafficMounted = false, cameraMounted = false;
+    root.querySelector('.workspace-nav')!.insertAdjacentHTML('beforeend','<button type="button" data-workspace="traffic-simulation">Mô phỏng bản đồ</button>');
+    root.querySelector('#camera-observation')!.insertAdjacentHTML('afterend','<section id="traffic-simulation" aria-label="Mô phỏng từ bản đồ và policy" hidden></section>');
+    let trafficMounted = false, cameraMounted = false, simulationMounted = false;
     root.querySelectorAll<HTMLButtonElement>('[data-workspace]').forEach(button => button.onclick = () => {
       const selected = button.dataset.workspace!;
       if (selected !== 'ai-workspace') root.querySelector('#ai-workspace')!.dispatchEvent(new Event('demo-pause'));
       if (selected !== 'camera-observation') root.querySelector('#camera-observation')!.dispatchEvent(new Event('camera-pause'));
+      if (selected !== 'traffic-simulation') root.querySelector('#traffic-simulation')!.dispatchEvent(new Event('simulation-pause'));
       root.querySelectorAll<HTMLButtonElement>('[data-workspace]').forEach(item => { if (item === button) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current'); });
-      for (const id of ['ai-workspace', 'traffic-dashboard', 'camera-observation']) (root.querySelector(`#${id}`) as HTMLElement).hidden = id !== selected;
+      for (const id of ['ai-workspace', 'traffic-dashboard', 'camera-observation', 'traffic-simulation']) (root.querySelector(`#${id}`) as HTMLElement).hidden = id !== selected;
       if (selected === 'traffic-dashboard' && !trafficMounted) { mountDashboard(root.querySelector('#traffic-dashboard')!, user!.role, api); trafficMounted = true; }
       if (selected === 'camera-observation' && !cameraMounted) { mountCameraViewer(root.querySelector('#camera-observation')!, api); cameraMounted = true; }
+      if (selected === 'traffic-simulation' && !simulationMounted) { mountSimulation(root.querySelector('#traffic-simulation')!, user!.role); simulationMounted = true; }
     });
     if (user.role === 'user') root.querySelector<HTMLButtonElement>('[data-workspace="traffic-dashboard"]')!.click();
     document.querySelector("#account-name")!.textContent = user.name;
@@ -169,6 +175,7 @@ function render() {
       button.disabled = true;
       try {
         await stopAiDemo();
+        await stopSimulation();
         await api("logout", {});
         user = null;
         mode = "login";

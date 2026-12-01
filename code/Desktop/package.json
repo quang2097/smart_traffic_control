@@ -7,15 +7,18 @@
   "main": "src/main.cjs",
   "scripts": {
     "build:ui": "node ../scripts/build-clients.mjs desktop",
+    "build:simulation": "npm --prefix ../Simulation run build",
     "start": "npm run build:ui && electron .",
-    "pack": "npm run build:ui && electron-builder --dir",
-    "dist": "npm run build:ui && electron-builder --win nsis",
+    "pack": "npm run build:simulation && npm run build:ui && electron-builder --dir",
+    "dist": "npm run build:simulation && npm run build:ui && electron-builder --win nsis",
     "test": "node --test src/*.test.cjs",
     "test:smoke": "npm run build:ui && electron scripts/smoke.cjs --smoke-test",
     "test:use-cases": "npm run test:smoke",
     "test:camera-web": "npm --prefix ../Web/frontend run build && electron scripts/camera-web-smoke.cjs",
     "test:camera-native": "npm run build:ui && electron scripts/camera-web-smoke.cjs --native-camera-test --smoke-test",
-    "test:ai": "npm run build:ui && electron scripts/ai-smoke.cjs --smoke-test"
+    "test:ai": "npm run build:ui && electron scripts/ai-smoke.cjs --smoke-test",
+    "test:simulation": "npm run build:ui && electron scripts/simulation-smoke.cjs --smoke-test",
+    "test:simulation-web": "npm --prefix ../Web/frontend run build && electron scripts/simulation-smoke.cjs --web-simulation-test"
   },
   "devDependencies": {
     "electron": "45.3.2",
@@ -32,6 +35,10 @@
       "!src/**/*.test.cjs",
       "ui/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      { "from": "../Simulation/dist", "to": "simulation" },
+      { "from": "../Simulation/runtime", "to": "simulation/runtime", "filter": ["runtime.cjs"] }
     ],
     "win": {
       "target": "nsis",

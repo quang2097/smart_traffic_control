@@ -9,7 +9,8 @@
     "run": "npm run sync && cap run android",
     "test:smoke": "node scripts/smoke.mjs",
     "test:camera": "node scripts/camera-smoke.mjs",
-    "test:ai": "node scripts/ai-smoke.mjs"
+    "test:ai": "node scripts/ai-smoke.mjs",
+    "test:simulation": "node scripts/simulation-smoke.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.6.2",

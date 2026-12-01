@@ -1,0 +1,26 @@
+import express, { Router, type Request } from 'express';
+import { createRequire } from 'node:module';
+import { pool } from './db.js';
+import { digest } from './security.js';
+const require=createRequire(import.meta.url);
+const {SimulationRuntime}=require('../../../Simulation/runtime/runtime.cjs');
+const runtime=new SimulationRuntime();
+export async function stopSimulationRuntime(){await runtime.close();}
+export function simulationSessionCount(){return runtime.sessions.size;}
+process.once('exit',()=>{for(const session of runtime.sessions.values()){session.engine?.close();session.policy?.close();}});
+export function simulationRouter(sessionToken:(req:Request)=>string){
+  const router=Router();
+  router.use(async(req,res,next)=>{
+    const token=sessionToken(req);
+    if(!token){res.status(401).json({message:'Vui lòng đăng nhập.'});return;}
+    const {rows}=await pool.query('SELECT u.id,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active=true',[digest(token)]);
+    if(!rows[0]){res.status(401).json({message:'Phiên đăng nhập đã hết hạn.'});return;}
+    if(rows[0].role!=='admin'){res.status(403).json({message:'Chỉ quản trị viên được chạy mô phỏng và nạp policy trên máy chủ.'});return;}
+    res.locals.simulationOwner=rows[0].id;next();
+  });
+  for(const operation of ['health','create','advance','reset','release','export'])router.post('/'+operation,express.json({limit:operation==='create'?'180mb':'2kb'}),async(req,res)=>{
+    try{res.json(await runtime.call(res.locals.simulationOwner,operation,req.body??{}));}
+    catch(error){res.status((error as {status?:number}).status||400).json({message:(error as Error).message});}
+  });
+  return router;
+}

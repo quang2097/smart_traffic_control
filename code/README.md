@@ -1,5 +1,7 @@
 # Smart Traffic clients
 
+The shared **Mô phỏng bản đồ** workspace loads PNG maps, `.nodes` and `.signals` from the simulation submodule and supports its training notebook's TorchScript/ONNX policy exports. Desktop runs through local IPC, desktop browsers through a local companion, and Android through the authenticated backend. See [simulation setup, model compatibility and verification](Simulation/README.md).
+
 The existing API in `Web/backend` is the authority for accounts, permissions and traffic plans. The web frontend is shared by the web, Electron desktop app and Capacitor Android app, retaining its Vietnamese interface and forest-green/cream theme. Desktop and Android bundle the interface, so Vite does not need to run for installed apps.
 
 Implemented features match the current backend: login/logout, remembered sessions, email OTP recovery and reset, password changes, admin account creation, intersection creation, automatic/all-red plans, two-second signal refresh, configuration version conflicts and the latest 50 changes. Users monitor; admins configure. These are **software-simulated signals**, with no sensor input, adaptive optimization, physical controller, pedestrian phase or turn control. The clients do not add unsupported controls.
