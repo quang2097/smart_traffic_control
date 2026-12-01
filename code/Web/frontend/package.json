@@ -10,7 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --experimental-strip-types --test src/vision-math.test.ts"
+    "test": "node --experimental-strip-types --test src/*.test.ts"
   },
   "devDependencies": {
     "typescript": "^6.0.3",

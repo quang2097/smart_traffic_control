@@ -105,15 +105,21 @@ app.on('browser-window-created', (_event, window) => {
       await window.webContents.executeJavaScript(`document.querySelector('[name=north_south_green]').value='45'`);
       await new Promise(resolve => setTimeout(resolve, 2300));
       assert.equal(await window.webContents.executeJavaScript(`document.querySelector('[name=north_south_green]').value`), '45');
+      await waitFor(`document.querySelector('[name=redAxis]')`);
+      await window.webContents.executeJavaScript(`(() => { const field=document.querySelector('[name=redAxis]'); field.value='east_west'; field.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await new Promise(resolve => setTimeout(resolve, 2300));
+      assert.equal(await window.webContents.executeJavaScript(`document.querySelector('[name=redAxis]').value`), 'east_west', 'ESP32 polling preserves the selected queue direction after focus leaves the select');
       unavailable = true;
       await waitFor(`document.querySelector('[data-signal]').textContent === 'Không có dữ liệu'`);
       assert.equal(await window.webContents.executeJavaScript(`document.querySelectorAll('.signal-color.green, .signal-color.red').length`), 0);
+      await waitFor(`document.querySelector('[data-telemetry]').textContent.includes('mất kết nối')`);
       unavailable = false;
       await window.webContents.executeJavaScript(`document.querySelector('#logout').click()`);
       await waitFor(`document.querySelector('#forgot')`);
       activeUser = { ...user, role: 'user' };
       await window.webContents.executeJavaScript(`document.querySelector('#email').value='fixture@example.com'; document.querySelector('#password').value='fixture-password'; document.querySelector('#auth-form').requestSubmit()`);
       await waitFor(`document.querySelector('[data-workspace=traffic-dashboard]')`);
+      assert.equal(await window.webContents.executeJavaScript(`document.querySelector('#traffic-dashboard').hidden`), false, 'Ordinary users open on their monitoring workspace');
       await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);
       await waitFor(`document.querySelector('.signal-color.green')`);
       assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('#create-user') || !!document.querySelector('[data-configure]') || Array.from(document.querySelectorAll('button')).some(button=>button.textContent==='Xử lý yêu cầu đổi mật khẩu')`), false);
@@ -147,6 +153,7 @@ server = createServer((req, res) => {
   }
   else if (req.url === '/api/auth/me') { res.statusCode = req.headers.cookie?.includes('traffic_session=fixture') ? 200 : 401; res.end(JSON.stringify({user:activeUser})); }
   else if (req.url === '/api/traffic/intersections') res.end(JSON.stringify({ intersections: [intersection], serverTime: new Date().toISOString(), simulation: true }));
+  else if (req.url === '/api/embedded/devices') res.end(JSON.stringify({devices:[{id:'abcd-5678',name:'Fixture ESP32',intersection_name:intersection.name,commands:[],online:true,last_seen:new Date().toISOString(),reported:{phase:'waiting',remainingMs:0,activeId:null},nextRedAxis:'north_south'}]}));
   else res.end('{"status":"ok"}');
 });
 server.listen(0, '127.0.0.1', () => require('../src/main.cjs'));

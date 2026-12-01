@@ -469,6 +469,9 @@ app.get("/api/health", async (_req, res) => {
   await pool.query("SELECT 1");
   res.json({ status: "ok" });
 });
+app.use('/api', (_req, res) => {
+  res.status(404).json({ message: 'Không tìm thấy chức năng được yêu cầu.' });
+});
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if ((error as { type?: string })?.type === "entity.too.large") { res.status(413).json({ message: "Tệp hoặc khung hình vượt quá dung lượng cho phép." }); return; }
   if (error instanceof SyntaxError) {

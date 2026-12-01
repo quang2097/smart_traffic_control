@@ -17,7 +17,7 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
   const time = host.querySelector<HTMLElement>('#camera-time')!;
   const reconnect = host.querySelector<HTMLButtonElement>('#camera-reconnect')!;
   const stop = host.querySelector<HTMLButtonElement>('#camera-stop')!;
-  let cameras: Camera[] = [], revision = 0, disposed = false;
+  let cameras: Camera[] = [], revision = 0, roadRevision = 0, disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | undefined, blobUrl = '';
   const report = (value: string, error = false) => { status.textContent = value; status.classList.toggle('traffic-error', error); };
@@ -84,17 +84,17 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
     void update();
   }
   roads.onchange = async () => {
-    const current = ++revision; clearMedia('Chọn camera trên tuyến đường.'); cameras = [];
+    revision++; const current = ++roadRevision; clearMedia('Chọn camera trên tuyến đường.'); cameras = [];
     choices.disabled = true; reconnect.disabled = true;
     options(choices, [], roads.value ? 'Đang tải camera…' : 'Chọn tuyến đường trước');
     host.querySelector('#camera-name')!.textContent = 'Chưa chọn camera'; host.querySelector('#camera-source')!.textContent = ''; host.querySelector<HTMLElement>('#camera-kind')!.hidden = true;
     if (!roads.value) return;
     try {
       const data = await api(`/api/cameras/roads/${roads.value}/cameras`);
-      if (disposed || current !== revision) return;
+      if (disposed || current !== roadRevision) return;
       cameras = data.cameras; options(choices, cameras, cameras.length ? 'Chọn camera' : 'Tuyến đường chưa có camera');
       choices.disabled = !cameras.length; report(`${cameras.length} camera trên tuyến ${data.road.name}.`);
-    } catch (error) { if (!disposed && current === revision) { options(choices, [], 'Không tải được camera'); report((error as Error).message, true); } }
+    } catch (error) { if (!disposed && current === roadRevision) { options(choices, [], 'Không tải được camera'); report((error as Error).message, true); } }
   };
   choices.onchange = () => { void chooseCamera(); };
   reconnect.onclick = () => { void chooseCamera(); };
@@ -107,6 +107,7 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('traffic-camera-paused', pause);
   window.addEventListener('pagehide', pause);
+  host.addEventListener('camera-pause', pause);
   panel.ontoggle = () => { if (panel.open && choices.value) void chooseCamera(); else if (!panel.open) { revision++; clearMedia('Đã đóng màn hình quan sát.'); } };
   void api('/api/cameras/roads').then(data => {
     if (disposed) return;
@@ -119,5 +120,6 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
     document.removeEventListener('visibilitychange', visibility);
     window.removeEventListener('traffic-camera-paused', pause);
     window.removeEventListener('pagehide', pause);
+    host.removeEventListener('camera-pause', pause);
   };
 }

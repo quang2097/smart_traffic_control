@@ -62,6 +62,13 @@ app.whenReady().then(async () => {
     await wait(`document.querySelector('#camera-image').hidden===false`);
     assert.match(await evaluate(`document.querySelector('#camera-status').textContent`), /MJPEG/);
     assert.equal((await (await fetch(details.origin + '/test/camera-stats')).json()).sourceStreams, 1);
+    await evaluate(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);
+    await wait(`document.querySelector('#camera-image').hidden`);
+    let workspaceStreams = 1;
+    for (let i=0; i<50 && workspaceStreams; i++) { await new Promise(resolve=>setTimeout(resolve,100)); workspaceStreams=(await (await fetch(details.origin+'/test/camera-stats')).json()).sourceStreams; }
+    assert.equal(workspaceStreams, 0, 'Leaving the camera workspace must close upstream MJPEG');
+    await evaluate(`document.querySelector('[data-workspace=camera-observation]').click(); document.querySelector('#camera-reconnect').click()`);
+    await wait(`document.querySelector('#camera-image').hidden===false`);
     await evaluate(`document.querySelector('#camera-stop').click()`);
     let open = 1;
     for (let i=0; i<50 && open; i++) { await new Promise(resolve=>setTimeout(resolve,100)); open=(await (await fetch(details.origin+'/test/camera-stats')).json()).sourceStreams; }

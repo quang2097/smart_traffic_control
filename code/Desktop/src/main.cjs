@@ -33,7 +33,7 @@ app.whenReady().then(() => {
     media.cancelAll(); videos.cancelAll(); backendOrigin = undefined;
     await apiSession.clearStorageData({ storages: ['cookies'] });
   });
-  ipcMain.handle('traffic:stop-camera', event => { trusted(event); media.cancelAll(); videos.cancelAll(); });
+  ipcMain.handle('traffic:stop-camera', event => { trusted(event); media.cancelAll(); });
   const root = path.resolve(__dirname, '../ui');
   protocol.handle('traffic', async request => {
     try {

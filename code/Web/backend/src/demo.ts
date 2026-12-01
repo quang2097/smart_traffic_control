@@ -29,7 +29,8 @@ async function startWorker() {
     worker.on('error', () => { failed = true; });
     worker.on('exit', () => { failed = true; if (child === worker) { child = undefined; base = ''; } });
     worker.stderr?.on('data', () => { /* Runtime errors are returned as sanitized API messages. */ });
-    for (let attempt = 0; attempt < 240; attempt++) {
+    const deadline = performance.now() + 120000;
+    while (performance.now() < deadline) {
       if (failed) break;
       try {
         const response = await fetch(`${endpoint}/health`, { headers: { 'x-ai-secret': secret }, signal: AbortSignal.timeout(1000) });

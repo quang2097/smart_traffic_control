@@ -9,7 +9,7 @@ function validateRequest(base, path, body) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const limit = path === '/api/demo/model' ? 135 * 1024 * 1024 : path === '/api/demo/classify' ? 6 * 1024 * 1024 : ['/api/demo/release', '/api/demo/model-server'].includes(path) ? 1024 : 8192;
   if (payload && Buffer.byteLength(payload) > limit) throw new Error('Request too large');
-  const timeout = ['/api/demo/model', '/api/demo/model-server'].includes(path) ? 240000 : path === '/api/demo/classify' ? 35000 : ['/api/demo/health', '/api/demo/catalog'].includes(path) ? 135000 : 10000;
+  const timeout = ['/api/demo/model', '/api/demo/model-server'].includes(path) ? 315000 : path === '/api/demo/classify' ? 35000 : path === '/api/demo/health' ? 135000 : 10000;
   return { url: url.origin + path, payload, timeout };
 }
 function assetPath(root, pathname) {

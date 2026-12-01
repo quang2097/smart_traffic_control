@@ -1,11 +1,12 @@
 import { request, nativeClient, androidClient, saveAndroidDemoFile } from './connection';
 import { cropFromPoints, pixelCrop, validResolution, type Crop } from './vision-math';
+import { requestTimeout } from './request-policy';
 
 type Prediction = { classId: number; label: string; confidence: number };
 let cleanup: () => void | Promise<unknown> = () => {};
 export function stopAiDemo() { const previous = cleanup; cleanup = () => {}; return Promise.resolve(previous()); }
 
-async function aiRequest(path: string, body?: unknown, timeout = 35000) {
+async function aiRequest(path: string, body?: unknown, timeout = requestTimeout(`/api/demo/${path}`)) {
   // Native clients use the existing authenticated HTTP bridge. Web requests allow
   // longer model initialization than the ordinary 10-second account requests.
   const native = nativeClient;
@@ -38,11 +39,11 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
   let result: { predictions: Prediction[]; time: number; inferenceMs: number } | undefined;
   const report = (message: string, error = false) => { if (disposed) return; status.textContent = message; status.classList.toggle('ai-error', error); };
   function clearResult() {
-    revision++; result = undefined; el('demo-result').textContent = 'Chờ phân loại'; el('demo-confidence').textContent = '—'; el('demo-latency').textContent = '—';
+    revision++; result = undefined; el('demo-result').textContent = 'Chờ phân loại'; el('demo-confidence').textContent = '—'; el('demo-latency').textContent = '—'; el('demo-fps').textContent = '—';
     el('demo-predictions').replaceChildren(Object.assign(document.createElement('li'), { textContent: 'Chờ khung hình mới.' }));
   }
   function updateReady() {
-    const ready = Boolean(video.videoWidth && modelId && !modelLoading);
+    const ready = Boolean(video.videoWidth && video.readyState >= 2 && !video.error && modelId && !modelLoading);
     play.disabled = !ready; el<HTMLButtonElement>('demo-release').disabled = !modelId || modelLoading;
     el('demo-state').textContent = running ? 'Đang phân loại' : ready ? 'Sẵn sàng' : modelLoading ? 'Đang nạp model' : 'Chọn video & model';
   }
@@ -148,8 +149,8 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
     for (const id of ['demo-crop', 'demo-full', 'demo-seek', 'demo-snapshot']) (el(id) as HTMLButtonElement).disabled = false;
     info(); updateReady(); report(modelId ? 'Sẵn sàng. Chọn vùng ảnh hoặc nhấn Phát & phân loại.' : 'Video đã sẵn sàng. Nạp model classification để bắt đầu.');
   };
-  video.onloadeddata = () => extract();
-  video.onerror = () => { pause(); report('Không mở được video. Dùng định dạng trình duyệt hỗ trợ, ví dụ MP4 H.264 hoặc WebM.', true); };
+  video.onloadeddata = () => { extract(); updateReady(); };
+  video.onerror = () => { pause(); clearResult(); for (const id of ['demo-crop', 'demo-full', 'demo-seek', 'demo-snapshot']) (el(id) as HTMLButtonElement).disabled = true; report('Không mở được video. Dùng định dạng trình duyệt hỗ trợ, ví dụ MP4 H.264 hoặc WebM.', true); };
   const timeText = (seconds: number) => `${String(Math.floor((seconds || 0) / 60)).padStart(2, '0')}:${String(Math.floor((seconds || 0) % 60)).padStart(2, '0')}`;
   video.ontimeupdate = () => { el('demo-time').textContent = `${timeText(video.currentTime)} / ${timeText(video.duration)}`; el<HTMLInputElement>('demo-seek').value = String(video.duration ? Math.round(video.currentTime / video.duration * 1000) : 0); };
   video.onended = () => { pause(); clearResult(); report('Video đã kết thúc.'); };
@@ -200,7 +201,7 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
     pause(); clearResult(); modelLoading = true; updateReady(); el<HTMLButtonElement>('demo-load-model').disabled = true;
     report('Đang nạp model. Lần đầu cần khởi động Python / PyTorch…');
     try {
-      const data = serverModel ? await aiRequest('model-server', { id: selected!.id }, 240000) : await aiRequest('model', { data: await asBase64(file!) }, 240000);
+      const data = serverModel ? await aiRequest('model-server', { id: selected!.id }) : await aiRequest('model', { data: await asBase64(file!) });
       if (disposed) { void aiRequest('release', { modelId: data.modelId }).catch(() => {}); return; }
       modelId = data.modelId; modelName = serverModel ? selected!.name : file!.name; width = data.width; height = data.height;
       el('demo-model-name').textContent = `${modelName} · ${data.classes} lớp · CPU`;

@@ -6,7 +6,7 @@ import { digest, hashPassword, validEmail, validPassword } from './security.js';
 
 export function recoveryRouter(sessionToken: (req: Request) => string) {
   const router = Router();
-  router.post('/recovery-requests', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }), async (req, res) => {
+  router.post('/recovery-requests', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { message: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau 15 phút.' } }), async (req, res) => {
     const { email, name, phone, accountId } = req.body ?? {};
     if (!validEmail(email) || typeof name !== 'string' || !name.trim() || name.length > 200 || typeof phone !== 'string' || !/^[+\d][\d ().-]{6,24}$/.test(phone.trim()) || typeof accountId !== 'string' || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(accountId)) {
       res.status(400).json({ message: 'Nhập email, họ tên, số điện thoại và mã tài khoản hợp lệ.' }); return;

@@ -70,6 +70,9 @@ try {
   await choose('snapshot');assert.equal(await evaluate(`document.querySelector('#camera-image').naturalWidth`),80);
   await choose('mjpeg');assert.match(await evaluate(`document.querySelector('#camera-status').textContent`),/MJPEG/);
   assert.equal((await(await fetch(details.origin+'/test/camera-stats')).json()).sourceStreams,1);
+  await evaluate(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);await closed();
+  assert.equal(await evaluate(`document.querySelector('#camera-image').hidden`),true);
+  await evaluate(`document.querySelector('[data-workspace=camera-observation]').click();document.querySelector('#camera-reconnect').click()`);await wait(`document.querySelector('#camera-image').hidden===false`);
   await evaluate(`document.querySelector('#camera-stop').click()`);await closed();
   await evaluate(`document.querySelector('#camera-reconnect').click()`);await wait(`document.querySelector('#camera-image').hidden===false`);
   adb('shell','input','keyevent','KEYCODE_HOME');await closed();
@@ -85,6 +88,11 @@ try {
   await evaluate(`document.querySelector('#logout').click()`);await wait(`!!document.querySelector('#forgot')`);
   assert.equal(await evaluate(`(async()=>(await fetch('/api/cameras/demo/snapshot')).status)()`),401);
   console.log('PASS Android UC09: actual backend/native session cookies, demo/JPEG/MJPEG, Stop and background cancellation, reconnect, camera switching, stale-image removal, empty road and logout');
+} catch (error) {
+  if (evaluate) {
+    try { console.error('Camera failure state:', await evaluate(`JSON.stringify({hidden:document.hidden,status:document.querySelector('#camera-status')?.textContent,imageHidden:document.querySelector('#camera-image')?.hidden,camera:document.querySelector('#camera-choice')?.value,placeholder:document.querySelector('#camera-placeholder')?.textContent})`)); } catch {}
+  }
+  throw error;
 } finally {
   if(evaluate){try{await evaluate(`window.Capacitor.Plugins.TrafficCamera.stopMedia()`);await evaluate(`window.Capacitor.Plugins.CapacitorCookies.clearAllCookies()`);await evaluate(originalBackend===null?`localStorage.removeItem('smart-traffic.backend')`:`localStorage.setItem('smart-traffic.backend',${JSON.stringify(originalBackend)})`);await evaluate(`location.reload()`)}catch{}}
   ws?.close();try{adb('forward','--remove','tcp:9223');if(port)adb('reverse','--remove',`tcp:${port}`)}catch{}

@@ -557,3 +557,14 @@ summary { cursor: pointer; font-weight: 600; font-size: 12px; padding: 12px 0; }
 .embedded-panel button { margin:12px 0; border:1px solid #b9cec1; padding:12px; border-radius:6px; color:#214e39; background:white; font:inherit; }
 .embedded-panel article { margin:20px 0; }
 .embedded-panel ol { font-size:12px; padding-left:20px; }
+select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 3px solid #89ac73;
+  outline-offset: 3px;
+}
+#account-id, #account-email, .embedded-panel h3, .embedded-panel li { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .embedded-panel { padding: 16px; }
+  .embedded-panel .dashboard-heading { flex-wrap: wrap; }
+  .intersection-title { flex-wrap: wrap; }
+  input:not([type=checkbox]):not([type=range]), select, textarea { font-size: 16px; }
+}

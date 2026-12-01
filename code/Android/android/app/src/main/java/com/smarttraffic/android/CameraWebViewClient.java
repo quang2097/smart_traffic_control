@@ -24,11 +24,17 @@ import java.util.concurrent.ConcurrentHashMap;
 public class CameraWebViewClient extends BridgeWebViewClient {
     private volatile String backend;
     private final Set<HttpURLConnection> connections = ConcurrentHashMap.newKeySet();
+    private final Set<HttpURLConnection> videoConnections = ConcurrentHashMap.newKeySet();
     public CameraWebViewClient(Bridge bridge) { super(bridge); }
     public synchronized void setBackend(String origin) {
         if (!origin.equals(backend)) { cancelAll(); backend = origin; }
     }
-    public void cancelAll() { for (HttpURLConnection connection : connections) connection.disconnect(); connections.clear(); }
+    public void cancelCameras() { for (HttpURLConnection connection : connections) connection.disconnect(); connections.clear(); }
+    public void cancelAll() {
+        cancelCameras();
+        for (HttpURLConnection connection : videoConnections) connection.disconnect();
+        videoConnections.clear();
+    }
     private WebResourceResponse error(int status, String message) {
         Map<String, String> headers = new HashMap<>(); headers.put("Cache-Control", "no-store");
         return new WebResourceResponse("application/json", "UTF-8", status, "Camera request failed", headers,
@@ -106,7 +112,7 @@ public class CameraWebViewClient extends BridgeWebViewClient {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(origin + path).openConnection();
-            connections.add(connection); connection.setInstanceFollowRedirects(false);
+            videoConnections.add(connection); connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(10000); connection.setReadTimeout(30000);
             connection.setRequestProperty("Accept", "video/mp4,video/webm");
             for (Map.Entry<String,String> header : request.getRequestHeaders().entrySet()) {
@@ -118,7 +124,7 @@ public class CameraWebViewClient extends BridgeWebViewClient {
             String cookies = CookieManager.getInstance().getCookie(origin + path);
             if (cookies != null) connection.setRequestProperty("Cookie",cookies);
             int status = connection.getResponseCode();
-            if (status != 200 && status != 206) { connections.remove(connection); connection.disconnect(); return error(status == 401 ? 401 : 502,"Server video unavailable"); }
+            if (status != 200 && status != 206) { videoConnections.remove(connection); connection.disconnect(); return error(status == 401 ? 401 : 502,"Server video unavailable"); }
             String type = connection.getContentType();
             if (type == null || !type.toLowerCase().matches("video/(mp4|webm)(;.*)?")) throw new IOException("Invalid video format");
             Map<String,String> headers = new HashMap<>();
@@ -130,10 +136,10 @@ public class CameraWebViewClient extends BridgeWebViewClient {
                 private void bound(int count) throws IOException { if(count>0)bytes+=count; if(bytes>2L*1024*1024*1024 || !origin.equals(backend)) { close(); throw new IOException("Video stream limit"); } }
                 @Override public int read() throws IOException { int value=in.read(); bound(value<0?0:1); return value; }
                 @Override public int read(byte[] buffer,int offset,int length) throws IOException { int count=in.read(buffer,offset,length); bound(count); return count; }
-                @Override public void close() throws IOException { try{super.close();}finally{connections.remove(owned);owned.disconnect();} }
+                @Override public void close() throws IOException { try{super.close();}finally{videoConnections.remove(owned);owned.disconnect();} }
             };
             return new WebResourceResponse(type.split(";")[0], null, status, status==206?"Partial Content":"OK",headers,stream);
-        } catch(Exception failure) { if(connection!=null){connections.remove(connection);connection.disconnect();} return error(502,"Unable to open server video"); }
+        } catch(Exception failure) { if(connection!=null){videoConnections.remove(connection);connection.disconnect();} return error(502,"Unable to open server video"); }
     }
 
 }

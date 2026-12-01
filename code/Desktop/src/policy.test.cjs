@@ -26,7 +26,7 @@ test('camera metadata and media are read-only, bounded routes without URL inject
 
 test('AI routes have bounded uploads and dedicated timeouts without widening other routes', () => {
   const base = 'http://localhost:3000';
-  assert.equal(validateRequest(base, '/api/demo/model', {data:'x'.repeat(9000)}).timeout, 240000);
+  assert.equal(validateRequest(base, '/api/demo/model', {data:'x'.repeat(9000)}).timeout, 315000);
   assert.equal(validateRequest(base, '/api/demo/classify', {frame:'x'.repeat(9000)}).timeout, 35000);
   assert.equal(validateRequest(base, '/api/demo/health').timeout, 135000);
   assert.equal(validateRequest(base, '/api/auth/login', {}).timeout, 10000);
@@ -43,7 +43,7 @@ test('AI routes have bounded uploads and dedicated timeouts without widening oth
 test('server library paths are explicit and model selection accepts only a small body', () => {
   const base='http://localhost:3000';
   assert.equal(validateRequest(base,'/api/demo/catalog').payload,undefined);
-  assert.equal(validateRequest(base,'/api/demo/model-server',{id:'a'.repeat(24)}).timeout,240000);
+  assert.equal(validateRequest(base,'/api/demo/model-server',{id:'a'.repeat(24)}).timeout,315000);
   assert.throws(()=>validateRequest(base,'/api/demo/catalog',{}));
   assert.throws(()=>validateRequest(base,'/api/demo/model-server',{id:'a'.repeat(2000)}));
   assert.throws(()=>validateRequest(base,'/api/demo/models/private.pt',{}));

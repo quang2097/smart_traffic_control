@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp, CapacitorCookies, registerPlugin } from '@capacitor/core';
+import { requestTimeout } from './request-policy';
 const TrafficCamera = registerPlugin<{ setBackend(options: { base: string }): Promise<void>; stopMedia(): Promise<void>; saveDemoFile(options: { name: string; data: string }): Promise<void> }>('TrafficCamera');
 
 type Result = { status: number; data: any };
@@ -50,7 +51,7 @@ export async function request(path: string, body?: unknown): Promise<Result> {
       method: body === undefined ? 'GET' : 'POST',
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { data: body }),
-      responseType: 'json', connectTimeout: 10000, readTimeout: path === '/api/demo/model-server' ? 240000 : path === '/api/demo/classify' ? 35000 : 10000,
+      responseType: 'json', connectTimeout: 10000, readTimeout: requestTimeout(path),
       disableRedirects: true,
     });
     return { status: result.status, data: result.data };
@@ -59,7 +60,7 @@ export async function request(path: string, body?: unknown): Promise<Result> {
     method: body === undefined ? 'GET' : 'POST', credentials: 'include',
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(requestTimeout(path)),
   });
   return { status: response.status, data: response.status === 204 ? {} : await response.json().catch(() => ({ message: 'Máy chủ trả về phản hồi không hợp lệ.' })) };
 }
