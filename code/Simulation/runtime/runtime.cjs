@@ -25,10 +25,12 @@ function asset(value,type,max){
   return {data,ext};
 }
 function settings(input={}){
-  const bounds={duration:[10,7200,600],seed:[0,4294967295,42],scale:[.01,100,1],decisionInterval:[.1,60,5],maxVehicles:[1,1000,300],cameraRange:[1,1000,80],shortLimit:[0,1000,20],moderateLimit:[1,1000,60],maxRed:[1,600,60],tr:[.1,120,20],yellow:[.1,30,3],minGreen:[0,120,5],minRate:[.001,10,.02],maxRate:[.001,10,1.5]};
+  const bounds={duration:[10,7200,600],seed:[0,4294967295,42],scale:[.01,100,1],decisionInterval:[.1,60,5],maxVehicles:[1,1000,300],cameraRange:[1,2000,80],shortLimit:[0,2000,20],moderateLimit:[1,2000,60],maxRed:[0,3600,60],tr:[.1,120,20],yellow:[.1,30,3],minGreen:[0,120,5],tg:[0,120,0],minRate:[.001,10,.02],maxRate:[.001,10,1.5],speedFactor:[.1,5,1],roadSpeedLimit:[0,50,0],openJunctionTimeout:[1,3600,3]};
   const result={};for(const [key,[min,max,def]] of Object.entries(bounds)){const v=input[key]??def;if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)fail(`Giá trị ${key} phải từ ${min} đến ${max}.`);result[key]=v;}
   if(!Number.isInteger(result.seed)||!Number.isInteger(result.maxVehicles)||result.minRate>result.maxRate||result.shortLimit>=result.moderateLimit||result.moderateLimit>result.cameraRange)fail('Kiểm tra seed, giới hạn xe, tốc độ sinh xe và ngưỡng camera.');
-  result.groups=input.groups??'';if(typeof result.groups!=='string'||result.groups.length>2048||(result.groups&&!/^[01](,[01])*$/.test(result.groups)))fail('Nhóm đèn dùng 0,1,... theo ID tín hiệu.');
+  result.groups=input.groups??'';if(typeof result.groups!=='string'||result.groups.length>4096||(result.groups&&(!/^\d+(,\d+)*$/.test(result.groups)||result.groups.split(',').some(n=>+n>63))))fail('Nhóm đèn dùng 0–63 theo ID tín hiệu.');
+  result.groupOrder=input.groupOrder??'free';if(!['free','fixed'].includes(result.groupOrder))fail('Thứ tự nhóm phải là free hoặc fixed.');
+  result.removeStoppedOpenJunctions=input.removeStoppedOpenJunctions??false;if(typeof result.removeStoppedOpenJunctions!=='boolean')fail('Cấu hình xóa xe kẹt phải là boolean.');
   return result;
 }
 class Lines {
@@ -56,7 +58,7 @@ class SimulationRuntime {
     this.sessions=new Map();this.creating=new Map();this.pendingCreates=new Set();this.closing=false;this.limit=options.limit||4;
     this.sweeper=setInterval(()=>{for(const [id,s] of this.sessions)if(Date.now()-s.touched>10*60*1000&&!s.busy)void this.release(id);},60000);this.sweeper.unref();
   }
-  health(){return {available:existsSync(path.join(this.directory,process.platform==='win32'?'traffic_simulation.exe':'traffic_simulation')),engine:'Traffic_Simulation Native',observation:'traffic_v2 / 28 raw features',formats:['PNG','.nodes','.signals','TorchScript .pt/.pth','ONNX .onnx'],sessions:this.sessions.size};}
+  health(){return {available:existsSync(path.join(this.directory,process.platform==='win32'?'traffic_simulation.exe':'traffic_simulation')),engine:'Traffic_Simulation Native',observation:'versioned traffic policy contracts / 2–64 groups',formats:['PNG','.nodes','.signals','TorchScript .pt/.pth','ONNX .onnx'],sessions:this.sessions.size};}
   async call(owner,operation,body={}){
     if(operation==='health')return this.health();
     if(operation==='create'){
@@ -72,20 +74,27 @@ class SimulationRuntime {
     if(s.busy)fail('Mô phỏng đang xử lý. Vui lòng đợi.',409);
     s.busy=true;s.touched=Date.now();
     try{
-      if(operation==='reset'){s.state=await this.engine(s,`RESET ${s.settings.seed} ${s.policy?1:0}`);s.nextDecision=0;s.action=2;s.history=[];return this.result(s);}
-      if(operation==='export')return {settings:s.settings,files:s.files,engine:'Traffic_Simulation Native',controller:s.policy?'traffic_v2 policy':'saved signal timings',history:s.history,state:s.state};
+      if(operation==='reset'){s.state=await this.engine(s,`RESET ${s.settings.seed} ${s.policy?1:0}`);s.nextDecision=0;s.action=s.state.group_count;s.submitAction=false;s.history=[];this.validatePolicyState(s);return this.result(s);}
+      if(operation==='export')return {settings:s.settings,files:s.files,engine:'Traffic_Simulation Native',controller:s.policy?s.contract.schema+' policy':'saved signal timings',policyContract:s.contract??null,history:s.history,state:s.state};
       if(operation!=='advance')fail('Lệnh mô phỏng không hợp lệ.');
       if(typeof body.seconds!=='number'||!Number.isFinite(body.seconds)||body.seconds<=0||body.seconds>5)fail('Mỗi yêu cầu chỉ tiến tối đa 5 giây mô phỏng.');
       const target=Math.min(s.state.time+body.seconds,s.settings.duration);
       while(!s.state.done&&s.state.time<target-1e-8){
-        if(s.policy&&s.state.time>=s.nextDecision-1e-8){
-          const reply=await s.policy.call('OBS2 '+s.state.observation.join(' ')+' 1 1',30000);
-          const match=reply.match(/^REQUEST ([01]) ([01])$/);if(!match)throw new Error(reply.replace(/^ERROR /,''));
-          const a=+match[1],b=+match[2];s.action=a&&b?(s.state.observation[4]===2?1:0):a?0:b?1:2;
+        const grouped=Boolean(s.contract?.grouped);
+        if(s.policy&&(grouped?s.state.decisionReady&&(s.state.selectingGreen||s.state.time>=s.nextDecision-1e-8):s.state.time>=s.nextDecision-1e-8)){
+          const reply=JSON.parse(await s.policy.call(JSON.stringify({observation:s.state.policyObservation,mask:grouped?s.state.action_mask:[1,1]}),30000));
+          if(reply.error)throw new Error(reply.error);
+          const requests=reply.requests;
+          if(!Array.isArray(requests)||requests.length!==s.contract.groups||requests.some(v=>v!==0&&v!==1))throw new Error('Policy trả về nhóm không hợp lệ.');
+          const requested=requests.map((v,i)=>v?i:-1).filter(g=>g>=0);
+          const red=requested.filter(g=>s.state.observation[g*14+4]!==2);
+          s.action=(red.length?red:requested).sort((a,b)=>s.state.observation[b*14+6]-s.state.observation[a*14+6])[0]??s.state.group_count;
+          if(grouped&&!s.state.action_mask[s.action])throw new Error('Policy chọn hành động bị khóa bởi bộ điều khiển.');
           s.nextDecision=s.state.time+s.settings.decisionInterval;s.submitAction=true;
         }
-        const seconds=Math.min(target-s.state.time,s.policy?s.nextDecision-s.state.time:5);
+        const seconds=Math.min(target-s.state.time,grouped ? .1 : s.policy ?s.nextDecision-s.state.time:5),previousTime=s.state.time;
         s.state=await this.engine(s,`STEP ${s.action} ${seconds} ${s.submitAction?1:0}`);s.submitAction=false;
+        if(s.state.time<=previousTime+1e-9&&!s.state.selectingGreen)throw new Error('Runtime không thể tiến thời gian mô phỏng.');
       }
       const sample={time:s.state.time,active:s.state.active,completed:s.state.completed,observation:s.state.observation,action:s.action};
       if(s.history.length&&Math.floor(s.history.at(-1).time)===Math.floor(sample.time))s.history[s.history.length-1]=sample;else s.history.push(sample);
@@ -93,8 +102,13 @@ class SimulationRuntime {
     }catch(error){if(operation==='advance'||operation==='reset')await this.release(s.id);throw error;}
     finally{s.busy=false;}
   }
-  async engine(s,message){const text=await s.engine.call(message,60000);const value=JSON.parse(text);if(value.error)throw new Error(value.error);return value;}
-  result(s){return {id:s.id,settings:s.settings,controller:s.policy?'traffic_v2 policy':'saved signal timings',policy:s.policyInfo??null,state:s.state};}
+  async engine(s,message){const text=await s.engine.call(message,60000);const value=JSON.parse(text);if(value.error)throw new Error(value.error);delete value.directory;delete value.runnerInput;return value;}
+  result(s){return {id:s.id,settings:s.settings,controller:s.policy?s.contract.schema+' policy':'saved signal timings',policy:s.policyInfo??null,policyContract:s.contract??null,state:s.state};}
+  validatePolicyState(s){
+    if(!s.contract)return;
+    if(s.state.group_count!==s.contract.groups||s.state.policyObservation.length!==s.contract.observationSize)fail('Số nhóm/đặc trưng của bản đồ không khớp policy.');
+    if(s.contract.cameraLayout.length&&JSON.stringify(s.contract.cameraLayout.map(c=>[c.signal_id,c.group]))!==JSON.stringify(s.state.cameraLayout))fail('ID/thứ tự/nhóm camera không khớp policy. Chọn đúng bộ .signals hoặc cấu hình nhóm.');
+  }
   async create(owner,body){
     if(!this.health().available)fail('Chưa cài runtime. Chạy npm run build trong Simulation.',503);
     if(this.sessions.size>=this.limit||[...this.sessions.values()].filter(s=>s.owner===owner).length>=2)fail('Đã đạt giới hạn mô phỏng. Đóng một phiên rồi thử lại.',429);
@@ -109,20 +123,30 @@ class SimulationRuntime {
       for(const [name,value] of [['map.png',map],['network.nodes',nodes],['network.signals',signals]])await fs.writeFile(path.join(directory,name),value.data);
       if(model){
         const filename=path.join(directory,'policy'+model.ext);await fs.writeFile(filename,model.data);
-        // The notebook's model_meta.json is informational. The existing loader
-        // only interprets explicitly selected <weights>.json schema sidecars.
-        if(sidecar&&body.metadata.name!=='model_meta.json')await fs.writeFile(filename+'.json',JSON.stringify(sidecar));
+        // Old model_meta.json files contain normalization only. New schema-1
+        // contracts are authoritative even when users choose that filename.
+        if(sidecar&&(sidecar.schema===1||body.metadata.name!=='model_meta.json'))await fs.writeFile(filename+'.json',JSON.stringify(sidecar));
         if(!this.sessions.has(id)||this.closing)throw new Error('Mô phỏng đã đóng.');
-        s.policy=new Lines(this.python,[path.join(this.directory,'rl_policy_worker.py'),filename,'--algorithm',body.algorithm||'Auto']);
-        const ready=await s.policy.call(null,120000);if(!/^READY \w+ V2 HOLD$/.test(ready))throw new Error(ready.replace(/^(ERROR|SELECT) /,'')+' · Cần policy traffic_v2 28 đầu vào; PPO .zip của Train không tương thích.');s.policyInfo=ready.slice(6);
+        s.policy=new Lines(this.python,[path.join(this.directory,'policy_bridge.py'),filename,'--algorithm',body.algorithm||'Auto']);
+        const ready=JSON.parse(await s.policy.call(null,120000));if(ready.error)throw new Error(ready.error);s.contract=ready;s.policyInfo=ready.algorithm+' · '+ready.schema;
+        if(ready.grouped){
+          const mapping={tg:'tg',min_green:'minGreen',tr:'tr',yellow:'yellow',max_red:'maxRed',decision_interval:'decisionInterval',camera_range:'cameraRange',short_limit:'shortLimit',moderate_limit:'moderateLimit',group_order:'groupOrder'};
+          for(const [key,name]of Object.entries(mapping))if(ready.timing[key]!==undefined)config[name]=ready.timing[key];
+        }
+        config.removeStoppedOpenJunctions=ready.simulation.remove_stopped_open_junctions;config.openJunctionTimeout=ready.simulation.open_junction_timeout_s;
+        Object.assign(config,settings(config));
       }
       const args=['--map',path.join(directory,'map.png'),'--nodes',path.join(directory,'network.nodes'),'--signals',path.join(directory,'network.signals'),'--output',path.join(directory,'runs')];
-      const keys={duration:'duration',seed:'seed',scale:'meters-per-pixel',decisionInterval:'decision-interval',maxVehicles:'max-vehicles',cameraRange:'camera-range',shortLimit:'short-limit',moderateLimit:'moderate-limit',maxRed:'max-red',tr:'tr',yellow:'yellow',minGreen:'min-green',minRate:'min-rate',maxRate:'max-rate',groups:'groups'};
+      const keys={duration:'duration',seed:'seed',scale:'meters-per-pixel',decisionInterval:'decision-interval',maxVehicles:'max-vehicles',cameraRange:'camera-range',shortLimit:'short-limit',moderateLimit:'moderate-limit',maxRed:'max-red',tr:'tr',yellow:'yellow',minGreen:'min-green',tg:'tg',minRate:'min-rate',maxRate:'max-rate',groups:'groups',groupOrder:'group-order',speedFactor:'speed-factor',roadSpeedLimit:'road-speed-limit',openJunctionTimeout:'open-junction-timeout-s',removeStoppedOpenJunctions:'remove-stopped-open-junctions'};
       for(const [key,flag]of Object.entries(keys))if(config[key]!==undefined&&config[key]!=='')args.push('--'+flag,String(config[key]));
+      const schema=s.contract?.schema||'traffic_v2';
+      const nativeSchemas={traffic_v2:'legacy',traffic_v3:'legacy',traffic_practical_v1:'practical-v1',traffic_queue_class_v1:'practical-v1',traffic_queue_class_v2:'practical',traffic_queue_class_v3:'practical',traffic_queue_cameras_v1:'cameras',traffic_queue_cameras_v2:'cameras-v2',traffic_queue_cameras_v3:'cameras-timed',traffic_queue_cameras_v4:'cameras-timed'};
+      if(!nativeSchemas[schema])fail('Chưa hỗ trợ hợp đồng policy: '+schema);
+      args.push('--app-schema',schema,'--observation-schema',nativeSchemas[schema],'--late-selection',String(Boolean(s.contract?.config.controller_mode==='late_green_v1')),'--max-red-enabled',String(config.maxRed>0),'--reward-profile',s.contract?.config.reward_profile?.reward_version||'legacy');
       if(!this.sessions.has(id)||this.closing)throw new Error('Mô phỏng đã đóng.');
       s.engine=new Lines(path.join(this.directory,process.platform==='win32'?'traffic_simulation.exe':'traffic_simulation'),args);
       s.state=await this.engine(s,`RESET ${config.seed} ${model?1:0}`);
-      if(model){const groups=new Set(s.state.signals.map(light=>light[6]));if(!groups.has(0)||!groups.has(1)||s.state.signals.some(light=>light[6]<0))fail('Policy cần hai nhóm đèn 0 và 1 có tín hiệu hợp lệ.');}
+      s.action=s.state.group_count;this.validatePolicyState(s);
       return this.result(s);
     }catch(error){await this.release(id);throw error;}finally{s.busy=false;}
   }

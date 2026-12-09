@@ -20,7 +20,7 @@ Initialize the repository's existing `submodule/Traffic_Simulation` checkout. Fr
 npm run build
 ```
 
-Requires Node.js, CMake 3.20+, and a C++17 compiler. On Windows, the script detects the installed MSYS2 UCRT64 GCC/Ninja tools; otherwise use a configured compiler environment such as a Visual Studio developer terminal. On Linux, install the PNG development library as required by the submodule. Builds go into `.build`; the headless executable and original policy loader are staged into `dist`. No edits or builds are made in the submodule checkout. Rebuild after updating it; the adapter fails explicitly if its expected training-runner structure changes.
+Requires Node.js, CMake 3.20+, and a C++17 compiler. On Windows, the script detects the installed MSYS2 UCRT64 GCC/Ninja tools; otherwise use a configured compiler environment such as a Visual Studio developer terminal. On Linux, install the PNG development library as required by the submodule. Builds go into `.build`; the headless executable, policy bridge and upstream Python helper modules are staged into `dist`. No edits or builds are made in the submodule checkout. Rebuild after updating it; the adapter fails explicitly if its expected training-runner structure changes.
 
 Saved-signal mode needs only the native executable. Policy mode additionally needs Python with NumPy, PyTorch and ONNX Runtime:
 
@@ -46,17 +46,17 @@ The default permitted page origins are `http://localhost:5173` and `http://127.0
 
 ## Training-notebook formats and timing
 
-Use the deployment exports from **`submodule/Traffic_Simulation/training script/train.ipynb`**:
+Use **traffic_policy.pt** (TorchScript) or **traffic_policy.onnx** exported by the submodule's training notebooks. Both formats use the original upstream policy loader and bundled Python helpers. Raw state dictionaries and the separate `Train` folder's PPO `.zip` models use incompatible contracts and are rejected. Only load trusted deployment models.
 
-- **traffic_policy.pt**: TorchScript, automatically recognized as the notebook's DuelingDQN.
-- **traffic_policy.onnx**: the notebook's `observation [batch,28] → q_values [batch,3]` export. Auto detection may label the shared tensor contract DQN; the observation/action mapping is identical.
-- **model_meta.json**: optional, informational metadata. Normalization is already embedded in the export and is not applied a second time.
+The December 8 update supports 2-64 group slots, including per-camera queue classes/clocks, time since each group's last green, and late green selection after the full Tg/yellow/Tr clearance. The adapter supplies the selected schema's exact feature order and signed timers, and passes the native action mask to inference. Hold is forbidden during late selection. Legacy two-group, 28-feature exports remain supported.
 
-The submodule's earlier plain DQN, unmasked dueling, and masked dueling TorchScript exports use the original policy loader. Explicit `<weights>.json` schema-1 sidecars can identify other supported traffic_v2 hold-policy layouts. Raw training state dictionaries and the separate `Train` folder's PPO `.zip` files are rejected rather than guessed or fed incompatible observations. Only select trusted deployment models.
+New exports embed a schema-1 deployment contract in TorchScript or ONNX. The app restores its controller timing, thresholds, decision interval, group order and open-junction cleanup settings. The form displays the effective settings after loading. An optional JSON sidecar must agree with the embedded contract; older normalization-only `model_meta.json` files remain informational. Normalization executes inside the exported model and is never applied twice.
 
-The engine supplies the submodule's **28 raw features**, ordered as two groups × 14 queue/phase/Tr/wait/density values. Actions request group 0, request group 1, or hold. Normalization and any embedded action mask execute inside the exported model. The original C++ hold controller independently enforces minimum green, maximum red, yellow and final Tr. Policy inference occurs at the configured simulated decision interval; extra rendering updates do not repeat decisions or cancel pending requests.
+The model's group count and ordered physical camera ID/group bindings must match the imported scenario. Optional group overrides use IDs 0-63 in stable signal-ID order. Otherwise the engine uses groups stored in `.signals`, falling back to OUT directions. Signal format 9 camera calibration and earlier file formats are handled by the original native loader. Scale and vehicle demand/speed settings still need to match the intended scenario.
 
-Match **scale, camera range, queue thresholds, signal group order, decision interval, Tr, yellow, minimum green, and maximum red** to training. The initial UI uses Tr 20 seconds, yellow 3 seconds and minimum green 5 seconds. A policy does not silently rewrite environment timing. Policy mode retains the submodule's two-group **2–4 enabled signal** restriction; optional group IDs are supplied in stable signal-ID order. This is separate from **saved signal timings**, which runs the imported `.signals` plan without the RL hold controller, including larger saved signal layouts.
+Saved-signal mode runs the imported timing plan without the RL hold controller. Both modes show metrics for every group. Removed open-junction vehicles are reported separately from completed trips. Rendering does not submit extra policy actions, bypass clearance, or record partial frames as training transitions.
+
+The build was checked against submodule revision `4e714fd` (December 8, 2026). `dist/runtime-manifest.json` records source hashes and, when Git is accessible, the source revision for each build. Rebuild the runtime after a submodule update; Desktop packaging copies the complete policy helper bundle. Browser and Desktop computation remains local; Android uses the backend's copy of the same runtime.
 
 Networks must already have valid, explicit lane exits and spawn nodes, as required by the original program. An invalid or mismatched map/network/signal set produces the original engine's validation error. This integration uses the submodule's **Native engine**, not its optional SUMO UI.
 
@@ -71,11 +71,11 @@ Imports are bounded: PNG up to 12 MB and 4096 × 4096, `.nodes` up to 2 MB/20,00
 ## Verification
 
 ```powershell
-# Prepare untrained test exports from the supplied notebook class and mask fixture:
+# Prepare untrained legacy and current notebook test exports:
 ../Web/backend/inference/.venv/Scripts/python.exe tests/make_policy_fixture.py
 npm test
 ```
 
-Fixture export additionally requires the `onnx` Python package. Tests cover real motion, deterministic reset, file validation, account ownership, exact-origin/pairing-code protection, real TorchScript/ONNX policy inference and cleanup. Model-format tests explicitly report skipped fixtures if they have not been generated; random test policies are not trained traffic models.
+Fixture export additionally requires the `onnx` Python package. Tests cover real motion, deterministic reset, file validation, account ownership, exact-origin/pairing-code protection, real legacy/current TorchScript and ONNX inference, three-group late selection, camera binding validation, restored deployment timing and cleanup. Model-format tests explicitly report skipped fixtures if they have not been generated; random test policies are not trained traffic models.
 
 Against a migrated disposable database, run `src/simulation.integration.ts` through the backend's test runner. From Desktop, run **npm run test:simulation** and **npm run test:simulation-web**. They verify actual UI file loading, the notebook export, playback, reset and release, and assert zero simulation sessions on the remote account server. With the current debug APK in a disposable emulator, Android's **npm run test:simulation** checks native session cookies, file upload, real server computation, background pause, reset and logout resource cleanup. These commands use the existing `DATABASE_URL` test-database convention.

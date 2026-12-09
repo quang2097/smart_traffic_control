@@ -373,9 +373,9 @@ Select and upload the matching map, nodes, signals and optional policy files. Th
 
 ### Supported deployment policies
 
-Use **traffic_policy.pt** or **traffic_policy.onnx** exported by the submodule's **training script/train.ipynb**. Optional **model_meta.json** is informational; normalization is already inside those deployment models. Match the training scale, camera/group order, thresholds, decision interval and signal timers.
+Use **traffic_policy.pt** or **traffic_policy.onnx** exported by the submodule's training notebooks. New models embed their controller/observation contract: the app restores timing and thresholds and validates group/camera bindings. Optional JSON sidecars must agree with that contract; older normalization-only **model_meta.json** files are informational. Legacy exports still require manually matching training settings.
 
-Policy mode uses two groups with 2–4 enabled physical signals. Saved signal plans can use larger layouts. The PPO policy.zip produced by the separate Train notebooks uses a different contract and belongs in the SUMO bench below. Raw training checkpoints are not interchangeable with deployment exports.
+The updated runtime supports 2-64 group slots, per-camera queue clocks, green history and the separate green-selection decision after clearance. Rebuild **Simulation** after updating the submodule. Desktop/browser computation stays local; Android uses the rebuilt runtime on its backend host. The PPO policy.zip from the separate Train notebooks and raw training checkpoints use different contracts.
 
 Full file limits, setup and model details: [Simulation manual](Simulation/README.md).
 

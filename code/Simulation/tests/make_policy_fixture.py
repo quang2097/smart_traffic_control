@@ -2,10 +2,7 @@
 import importlib.util
 from pathlib import Path
 import torch
-import ast
-import json
 import numpy as np
-from typing import Optional, Tuple, List
 root=Path(__file__).resolve().parents[1]
 source=root.parent.parent/'submodule/Traffic_Simulation/tests/fixtures/train-dueling/masked_network.py'
 spec=importlib.util.spec_from_file_location('notebook_reference',source)
@@ -22,19 +19,29 @@ traced.save(str(output/'policy.pt'))
 if importlib.util.find_spec('onnx'):
     torch.onnx.export(model,torch.zeros(1,28),str(output/'policy.onnx'),input_names=['observation'],output_names=['q_values'],opset_version=17,dynamo=False)
 print('Untrained notebook policy fixtures saved.')
-notebook=root.parent.parent/'submodule/Traffic_Simulation/training script/train.ipynb'
-namespace={'torch':torch,'nn':torch.nn,'np':np,'Optional':Optional,'Tuple':Tuple,'List':List}
-for cell in json.loads(notebook.read_text(encoding='utf-8'))['cells']:
-    if cell['cell_type']!='code':continue
-    source=''.join(cell['source'])
-    if 'class TrafficQNetwork' not in source:continue
-    definition=next(node for node in ast.parse(source).body if isinstance(node,ast.ClassDef) and node.name=='TrafficQNetwork')
-    exec(compile(ast.Module(body=[definition],type_ignores=[]),str(notebook),'exec'),namespace)
-    actual=namespace['TrafficQNetwork']().eval()
-    torch.jit.trace(actual,torch.zeros(1,28)).save(str(output/'notebook.pt'))
-    if importlib.util.find_spec('onnx'):
-        torch.onnx.export(actual,torch.zeros(1,28),str(output/'notebook.onnx'),input_names=['observation'],output_names=['q_values'],opset_version=17,dynamo=False)
-    break
-else:
-    raise RuntimeError('TrafficQNetwork was not found in the supplied training notebook')
-print('Exports from the actual training notebook class saved.')
+# Keep the upstream legacy architecture as a regression fixture.
+source=source.with_name('network.py')
+spec=importlib.util.spec_from_file_location('legacy_notebook',source)
+legacy=importlib.util.module_from_spec(spec);spec.loader.exec_module(legacy)
+actual=legacy.TrafficQNetwork().eval()
+torch.jit.trace(actual,torch.zeros(1,28)).save(str(output/'notebook.pt'))
+if importlib.util.find_spec('onnx'):
+    torch.onnx.export(actual,torch.zeros(1,28),str(output/'notebook.onnx'),input_names=['observation'],output_names=['q_values'],opset_version=17,dynamo=False)
+
+# Exercise the updated notebook's real model and export/metadata pipeline.
+import sys
+sys.path.insert(0,str(root.parent.parent/'submodule/Traffic_Simulation/scripts'))
+from classification_notebook import TrafficQNetwork
+from export_notebook_weights import export_notebook_weights
+for cameras in (False,True):
+    layout=[dict(signal_id=i+1,group=i) for i in range(3)] if cameras else None
+    model=TrafficQNetwork(group_count=3,hidden_dims=(16,),min_green_s=1.,camera_layout=layout,camera_timing=cameras,green_history=True,late_selection=True).eval()
+    with torch.no_grad():
+        model.adv_head.weight.zero_();model.adv_head.bias.copy_(torch.tensor([3.,4.,5.,-5.]))
+    meta=dict(Tg_s=.5,min_green_s=1.,Tr_s=1.,yellow_s=.5,max_red_s=0.,max_red_enabled=False,decision_interval_s=.5,camera_range_m=50.,short_limit_m=15.,moderate_limit_m=35.,group_order='free',switch_penalty=0.,controller_mode='late_green_v1',group_count=3,
+        reward_version='sum_max_wait_v3',max_wait_threshold_s=0.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_wait',max_wait_scale_s=10.,delay_population='camera_visible_stopped_vehicles',reward_discounting='continuous_rate_trace_v1',green_history_rule='since_last_green_start',simulation=dict(remove_stopped_open_junctions=True,open_junction_timeout_s=3.))
+    if cameras:
+        meta['camera_layout']=layout
+        meta['feature_names']=[f"camera_{c['signal_id']}_queue_code" for c in layout]+[f"camera_{c['signal_id']}_queue_age_s" for c in layout]+[f"group_{g+1}_{f}" for g in range(3) for f in ('phase','phase_age_s','tr_remaining_s','tg_remaining_s','time_since_green_s')]
+    export_notebook_weights(model,meta,output/('cameras' if cameras else 'grouped'),np.zeros((1,model.obs_dim),dtype=np.float32))
+print('Legacy and current notebook exports saved (untrained test models).')

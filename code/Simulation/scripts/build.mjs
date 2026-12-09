@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdirSync, copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -14,4 +15,11 @@ const executable=process.platform==='win32'?'traffic_simulation.exe':'traffic_si
 const binary=existsSync(join(build,executable))?join(build,executable):join(build,'Release',executable);
 copyFileSync(binary,join(dist,executable));
 copyFileSync(join(source,'scripts/rl_policy_worker.py'),join(dist,'rl_policy_worker.py'));
-console.log('Simulation engine and the submodule policy loader are ready in Simulation/dist.');
+// The upstream loader now imports camera/contract/export helpers. Keep its
+// Python module set together so packaged apps do not need the source checkout.
+mkdirSync(join(dist,'policy'),{recursive:true});
+for(const file of readdirSync(join(source,'scripts')).filter(file=>file.endsWith('.py')))copyFileSync(join(source,'scripts',file),join(dist,'policy',file));
+copyFileSync(join(root,'runtime/policy_bridge.py'),join(dist,'policy_bridge.py'));
+const revision=spawnSync('git',['-C',source,'rev-parse','HEAD'],{encoding:'utf8',windowsHide:true});
+writeFileSync(join(dist,'runtime-manifest.json'),JSON.stringify({sourceRevision:revision.status===0?revision.stdout.trim():null,trainingRunnerSHA256:createHash('sha256').update(readFileSync(join(source,'src/TrainingRunner.cpp'))).digest('hex'),policyLoaderSHA256:createHash('sha256').update(readFileSync(join(source,'scripts/rl_policy_worker.py'))).digest('hex')},null,2));
+console.log('Simulation engine, policy bridge and upstream Python helpers are ready in Simulation/dist.');
