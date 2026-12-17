@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import torch
 import numpy as np
+import onnx  # Required: fixture preparation must not silently omit ONNX checks.
 root=Path(__file__).resolve().parents[1]
 source=root.parent.parent/'submodule/Traffic_Simulation/tests/fixtures/train-dueling/masked_network.py'
 spec=importlib.util.spec_from_file_location('notebook_reference',source)
@@ -45,3 +46,35 @@ for cameras in (False,True):
         meta['feature_names']=[f"camera_{c['signal_id']}_queue_code" for c in layout]+[f"camera_{c['signal_id']}_queue_age_s" for c in layout]+[f"group_{g+1}_{f}" for g in range(3) for f in ('phase','phase_age_s','tr_remaining_s','tg_remaining_s','time_since_green_s')]
     export_notebook_weights(model,meta,output/('cameras' if cameras else 'grouped'),np.zeros((1,model.obs_dim),dtype=np.float32))
 print('Legacy and current notebook exports saved (untrained test models).')
+
+# Fresh Native trainer: the actual shared camera/group attention architecture,
+# exported with its own deployment helper rather than the older notebook helper.
+from native_training_20261210 import Config, CameraGroupQNetwork, export_policy, VERSION
+cfg = Config()
+cfg.signals.tg_s = .5
+cfg.signals.yellow_s = .5
+cfg.signals.tr_s = 1.
+cfg.signals.min_green_s = 1.
+cfg.signals.max_red_s = 0.
+cfg.signals.decision_interval_s = .5
+layout = [dict(signal_id=i+1, group=g) for i,g in enumerate((0,1,0,1,2,3,2,3))]
+torch.manual_seed(20261210)
+model = CameraGroupQNetwork(layout, 4, cfg.signals, width=16).eval()
+with torch.no_grad():
+    model.group_head[-1].bias.fill_(3.)
+    model.hold_head[-1].bias.fill_(-5.)
+# Keep nontrivial camera/attention weights: changing only queue ages must reach
+# actual Q values, so ONNX validation cannot pass using a constant-score graph.
+probe = torch.zeros(2, 36)
+probe[:, :8] = 1
+probe[1, 8:16] = 30
+state = probe[:, 16:].reshape(2, 4, 5)
+state[:, :, 1] = cfg.signals.min_green_s + 5
+state[:, :, 2:4] = -1
+state[:, 0, 0] = 2
+with torch.no_grad():
+    scores = model(probe)
+    assert (scores[1]-scores[0]).abs().max().item() > 1e-6, 'Camera ages do not affect the Native model'
+export_policy(model, dict(group_count=4, camera_layout=layout), cfg, output/'native',)
+torch.save(dict(version=VERSION, model=model.state_dict()), output/'native/training_state.pt')
+print('Fresh Native camera/group deployment fixtures saved (untrained test model).')

@@ -5,5 +5,5 @@
   "webDir": "../Web/frontend/dist",
   "server": { "androidScheme": "https", "cleartext": true },
   "android": { "backgroundColor": "#123d32" },
-  "plugins": { "CapacitorCookies": { "enabled": false } }
+  "plugins": { "CapacitorCookies": { "enabled": false }, "SystemBars": { "insetsHandling": "css" } }
 }

@@ -8,6 +8,7 @@ import { libraryCatalog, libraryFile } from './demo-library.js';
 import { fileURLToPath } from 'node:url';
 import { pool } from './db.js';
 import { digest } from './security.js';
+import { uploadBudget } from './upload-budget.js';
 
 const directory = fileURLToPath(new URL('../inference/', import.meta.url));
 const python = process.env.AI_PYTHON || fileURLToPath(new URL(process.platform === 'win32' ? '../inference/.venv/Scripts/python.exe' : '../inference/.venv/bin/python', import.meta.url));
@@ -59,12 +60,14 @@ export function demoRouter(sessionToken: (req: Request) => string) {
     res.locals.actor = rows[0]; next();
   });
   const proxy = (path: string, timeout: number) => async (req: Request, res: express.Response) => {
+    res.locals.uploadProcessing = true;
     try {
       await startWorker();
       const response = await fetch(`${base}/${path}`, { method: req.method, headers: { 'Content-Type': 'application/json', 'x-ai-secret': secret, 'x-ai-owner': res.locals.actor.id }, ...(req.method === 'GET' ? {} : { body: JSON.stringify(req.body) }), signal: AbortSignal.timeout(timeout) });
       const result = await response.json() as Record<string, unknown>;
       res.status(response.status).json(response.ok ? result : { message: result.detail || 'AI runtime không xử lý được yêu cầu.' });
     } catch (error) { res.status(503).json({ message: error instanceof Error && !base ? error.message : 'AI runtime không phản hồi. Giảm độ phân giải hoặc nạp lại model.' }); }
+    finally { res.locals.releaseUpload?.(); }
   };
   router.get('/catalog', async (_req, res) => { res.json(await libraryCatalog()); });
   router.get('/videos/:id/stream', async (req, res) => {
@@ -73,14 +76,17 @@ export function demoRouter(sessionToken: (req: Request) => string) {
     res.set('X-Content-Type-Options', 'nosniff');
     res.sendFile(entry.path, { acceptRanges: true, cacheControl: false }, error => { if (error && !res.headersSent) res.status((error as { status?: number }).status || 500).end(); });
   });
-  router.post('/model-server', express.json({ limit: '1kb' }), async (req, res, next) => {
+  router.post('/model-server', uploadBudget.admit(135 * 1024 * 1024, locals => locals.actor.id), express.json({ limit: '1kb' }), async (req, res, next) => {
+    res.locals.uploadProcessing = true;
+    try {
     const entry = await libraryFile('models', req.body?.id);
-    if (!entry) { res.status(404).json({ message: 'Model không còn trong thư viện máy chủ.' }); return; }
+    if (!entry) { res.locals.releaseUpload?.(); res.status(404).json({ message: 'Model không còn trong thư viện máy chủ.' }); return; }
     req.body = { data: (await readFile(entry.path)).toString('base64') };
     next();
+    } catch (error) { res.locals.releaseUpload?.(); next(error); }
   }, proxy('model', 180000));
   router.get('/health', proxy('health', 5000));
-  router.post('/model', express.json({ limit: '135mb' }), (req, res, next) => {
+  router.post('/model', uploadBudget.admit(135 * 1024 * 1024, locals => locals.actor.id), express.json({ limit: '135mb' }), (req, res, next) => {
     if (typeof req.body?.data !== 'string' || req.body.data.length > 139810136 || !/^[A-Za-z0-9+/]*={0,2}$/.test(req.body.data)) { res.status(400).json({ message: 'Model .pt không hợp lệ hoặc vượt quá 100 MB.' }); return; }
     next();
   }, proxy('model', 180000));

@@ -1,5 +1,5 @@
 import { embeddedRouter } from "./embedded.js";
-import { simulationRouter } from './simulation.js';
+import { simulationRouter, simulationHealth } from './simulation.js';
 import { demoRouter } from "./demo.js";
 import express, {
   type Request,
@@ -469,7 +469,7 @@ app.use("/api/embedded", embeddedRouter(sessionToken));
 app.use('/api/cameras', cameraRouter(sessionToken));
 app.get("/api/health", async (_req, res) => {
   await pool.query("SELECT 1");
-  res.json({ status: "ok" });
+  res.json({ status: "ok", components: { database: {status:'ready'}, simulation: await simulationHealth() } });
 });
 app.use('/api', (_req, res) => {
   res.status(404).json({ message: 'Không tìm thấy chức năng được yêu cầu.' });

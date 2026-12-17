@@ -66,7 +66,7 @@ try {
   adb('shell','input','keyevent','KEYCODE_HOME');await wait(`document.querySelector('#sim-play').textContent==='Phát' && !document.querySelector('#sim-step').disabled`);
   const paused=await evaluate(`document.querySelector('#sim-metrics strong').textContent`);await new Promise(r=>setTimeout(r,800));assert.equal(await evaluate(`document.querySelector('#sim-metrics strong').textContent`),paused);
   adb('shell','am','start','-n','com.smarttraffic.android/.MainActivity');await wait(`!document.hidden`);
-  await evaluate(`document.querySelector('#sim-reset').click()`);await wait(`document.querySelector('#sim-metrics strong').textContent==='0.0s'`);
+  await evaluate(`document.querySelector('#sim-reset').click();document.querySelector('dialog[open] .danger').click()`);await wait(`document.querySelector('#sim-metrics strong').textContent==='0.0s'`);
   await evaluate(`document.querySelector('#sim-canvas').scrollIntoView({block:'center'})`);
   const output=fileURLToPath(new URL('../android/app/build/outputs/',import.meta.url));mkdirSync(output,{recursive:true});adb('shell','screencap','-p','/data/local/tmp/traffic-simulation.png');adb('pull','/data/local/tmp/traffic-simulation.png',resolve(output,'android-simulation.png'));
   assert.equal(await evaluate(`document.documentElement.scrollWidth<=window.innerWidth`),true);

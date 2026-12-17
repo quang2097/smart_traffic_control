@@ -16,7 +16,7 @@
       "top": -30,
       "left": 310,
       "attrs": {
-        "text": "NORTH / SOUTH"
+        "text": "GROUP 1 / NORTH-SOUTH"
       }
     },
     {
@@ -82,7 +82,7 @@
       "top": -30,
       "left": 530,
       "attrs": {
-        "text": "EAST / WEST"
+        "text": "GROUP 2 / EAST-WEST"
       }
     },
     {
@@ -138,6 +138,138 @@
       "id": "R_EW_green",
       "top": 243,
       "left": 450,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "labelG3",
+      "top": -30,
+      "left": 760,
+      "attrs": {
+        "text": "NATIVE GROUP 3"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G3_red",
+      "top": 20,
+      "left": 760,
+      "attrs": {
+        "color": "red",
+        "label": "G3 red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G3_red",
+      "top": 43,
+      "left": 670,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G3_yellow",
+      "top": 120,
+      "left": 760,
+      "attrs": {
+        "color": "yellow",
+        "label": "G3 yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G3_yellow",
+      "top": 143,
+      "left": 670,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G3_green",
+      "top": 220,
+      "left": 760,
+      "attrs": {
+        "color": "green",
+        "label": "G3 green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G3_green",
+      "top": 243,
+      "left": 670,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "labelG4",
+      "top": -30,
+      "left": 980,
+      "attrs": {
+        "text": "NATIVE GROUP 4"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G4_red",
+      "top": 20,
+      "left": 980,
+      "attrs": {
+        "color": "red",
+        "label": "G4 red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G4_red",
+      "top": 43,
+      "left": 890,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G4_yellow",
+      "top": 120,
+      "left": 980,
+      "attrs": {
+        "color": "yellow",
+        "label": "G4 yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G4_yellow",
+      "top": 143,
+      "left": 890,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G4_green",
+      "top": 220,
+      "left": 980,
+      "attrs": {
+        "color": "green",
+        "label": "G4 green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G4_green",
+      "top": 243,
+      "left": 890,
       "attrs": {
         "value": "330"
       }
@@ -260,6 +392,114 @@
     ],
     [
       "EW_green:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:22",
+      "R_G3_red:1",
+      "red",
+      []
+    ],
+    [
+      "R_G3_red:2",
+      "G3_red:A",
+      "red",
+      []
+    ],
+    [
+      "G3_red:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:23",
+      "R_G3_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "R_G3_yellow:2",
+      "G3_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "G3_yellow:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:13",
+      "R_G3_green:1",
+      "green",
+      []
+    ],
+    [
+      "R_G3_green:2",
+      "G3_green:A",
+      "green",
+      []
+    ],
+    [
+      "G3_green:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:14",
+      "R_G4_red:1",
+      "red",
+      []
+    ],
+    [
+      "R_G4_red:2",
+      "G4_red:A",
+      "red",
+      []
+    ],
+    [
+      "G4_red:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:32",
+      "R_G4_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "R_G4_yellow:2",
+      "G4_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "G4_yellow:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:33",
+      "R_G4_green:1",
+      "green",
+      []
+    ],
+    [
+      "R_G4_green:2",
+      "G4_green:A",
+      "green",
+      []
+    ],
+    [
+      "G4_green:C",
       "esp:GND.1",
       "black",
       []

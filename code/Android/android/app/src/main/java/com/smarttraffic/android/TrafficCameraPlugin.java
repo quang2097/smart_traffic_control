@@ -1,6 +1,7 @@
 package com.smarttraffic.android;
 
 import com.getcapacitor.Plugin;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
@@ -39,10 +40,10 @@ public class TrafficCameraPlugin extends Plugin {
     }
     @ActivityCallback private void saveDemoResult(PluginCall call, ActivityResult result) {
         if(call==null)return;
-        if(result.getResultCode()!=Activity.RESULT_OK || result.getData()==null || result.getData().getData()==null){call.resolve();return;}
+        if(result.getResultCode()!=Activity.RESULT_OK || result.getData()==null || result.getData().getData()==null){JSObject cancelled=new JSObject();cancelled.put("saved",false);call.resolve(cancelled);return;}
         try(OutputStream stream=getContext().getContentResolver().openOutputStream(result.getData().getData())){
             if(stream==null)throw new Exception("No export stream");
-            stream.write(Base64.decode(call.getString("data", ""),Base64.DEFAULT));call.resolve();
+            stream.write(Base64.decode(call.getString("data", ""),Base64.DEFAULT));stream.flush();JSObject saved=new JSObject();saved.put("saved",true);saved.put("name",call.getString("name", ""));saved.put("uri",result.getData().getData().toString());call.resolve(saved);
         }catch(Exception error){call.reject("Unable to save demo export");}
     }
 

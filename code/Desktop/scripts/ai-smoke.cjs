@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const { fork } = require('node:child_process');
 const { resolve, join } = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, silent: true });
     child.stderr.on('data', data => process.stderr.write(data));
     const details = await new Promise((resolve, reject) => { child.once('message', resolve); child.once('exit', code => reject(new Error(`AI fixture exited: ${code}`))); });
-    if (details.error) throw new Error(details.error);
+    if ('error' in details) throw new Error(details.error || 'Backend fixture unavailable. Check the local PostgreSQL service and test configuration.');
     window = web ? new BrowserWindow({show:false,width:1360,height:900,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,offscreen:true,backgroundThrottling:false}}) : await created;
     await window.loadURL(web ? details.origin : 'traffic://app/');
     const evaluate = expression => window.webContents.executeJavaScript(expression);
@@ -33,6 +33,8 @@ app.whenReady().then(async () => {
     await window.loadURL(web ? details.origin : 'traffic://app/');
     await wait(`document.querySelector('#auth-form')`);
     await evaluate(`document.querySelector('#email').value=${JSON.stringify(details.email)};document.querySelector('#password').value=${JSON.stringify(details.password)};document.querySelector('#auth-form').requestSubmit()`);
+    await wait(`document.querySelector('[data-workspace=ai-workspace]')`);
+    await evaluate(`document.querySelector('[data-workspace=ai-workspace]').click()`);
     await wait(`document.querySelector('#demo-model-file')`);
     assert.equal(await evaluate(`window.desktopTraffic?.aiDemoVersion`), web ? undefined : 1);
     assert.equal(await evaluate(`document.querySelector('#demo-model-file').disabled`), false);
@@ -69,11 +71,20 @@ app.whenReady().then(async () => {
     await new Promise(resolve => setTimeout(resolve,150));
     writeFileSync(join(screenshots,'desktop-ai-classification.png'),(await window.webContents.capturePage()).toPNG());
     const downloads = window.webContents.session;
-    const savedDownload = (filename, click) => new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error('Download timeout')),15000);
-      downloads.once('will-download',(_event,item)=>{ const target=join(temporary,filename);item.setSavePath(target);item.once('done',(_event,state)=>{clearTimeout(timer);if(state==='completed')resolve(target);else reject(new Error('Download '+state))}); });
-      evaluate(click).catch(reject);
-    });
+    const savedDownload = async (filename, expression) => {
+      const target = join(temporary, filename);
+      if (!web) {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+        await evaluate(expression);
+        await wait(`document.querySelector('#demo-status').textContent.includes(${JSON.stringify(target)})`);
+        assert.ok(existsSync(target)); return target;
+      }
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Download timed out')), 15000);
+        downloads.once('will-download', (_event, item) => { item.setSavePath(target); item.once('done', (_event, state) => { clearTimeout(timer); if (state === 'completed') resolve(target); else reject(new Error('Download ' + state)); }); });
+        void evaluate(expression).catch(reject);
+      });
+    };
     const snapshot = await savedDownload('classification.png',`document.querySelector('#demo-snapshot').click()`);
     assert.ok(readFileSync(snapshot).length>1000);
     const config = await savedDownload('demo.json',`document.querySelector('#demo-save').click()`);
@@ -107,7 +118,7 @@ app.whenReady().then(async () => {
     console.log('PASS desktop: server video library, byte-range seeking, server model selection and real classification');
 
     await evaluate(`document.querySelector('#vision-tab').click();document.querySelector('#demo-release').click()`);
-    await wait(`document.querySelector('#demo-model-name').textContent==='Chưa nạp model'`);
+    await wait(`document.querySelector('#demo-model-name').textContent==='Chưa nạp mô hình'`);
     assert.equal(await evaluate(`document.querySelector('#demo-play').disabled`),true);
     await evaluate(`document.querySelector('#logout').click()`);await wait(`document.querySelector('#auth-form')`);
     console.log('PASS desktop: model release and logout; temporary backend/account cleaned up');

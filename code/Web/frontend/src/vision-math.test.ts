@@ -14,3 +14,7 @@ test('model resolution requires bounded integer dimensions', () => {
   assert.equal(validResolution(160, 96), true);
   for (const [width, height] of [[0, 224], [224, 2049], [224.5, 224], [NaN, 224]]) assert.equal(validResolution(width, height), false);
 });
+
+test('numeric percentage regions preserve portrait video coordinates', () => {
+  assert.deepEqual(pixelCrop({x: .1, y: .2, width: .5, height: .6}, 360, 640), {x: 36, y: 128, width: 180, height: 384});
+});

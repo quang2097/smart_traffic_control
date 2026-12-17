@@ -1,0 +1,8 @@
+{
+  "name": "smart-traffic-esp32",
+  "private": true,
+  "scripts": {
+    "test": "node test-timer.mjs",
+    "build": "pio run"
+  }
+}

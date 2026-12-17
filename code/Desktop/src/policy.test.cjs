@@ -9,11 +9,34 @@ test('native bridge confines calls to known API endpoints and root backend addre
   for (const route of ['//evil.example/api/health', '/api/auth/login?redirect=other', '/api/../private', '/private']) assert.throws(() => validateRequest('http://localhost:3000', route));
   assert.throws(() => validateRequest('http://localhost:3000', '/api/auth/login', { data: 'x'.repeat(9000) }));
 });
+
+test('ESP32 management paths preserve the native request allowlist and read-only history',()=>{
+  const base='http://localhost:3000';
+  for(const operation of ['enabled','cancel-queued']) {
+    assert.ok(validateRequest(base,`/api/embedded/devices/abcd-1234/${operation}`,{}));
+    assert.throws(()=>validateRequest(base,`/api/embedded/devices/abcd-1234/${operation}`));
+  }
+  assert.ok(validateRequest(base,'/api/embedded/devices/abcd-1234/history'));
+  assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/history',{}));
+  assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/delete',{}));
+});
 test('packaged asset handler rejects encoded traversal', () => {
   const root = path.resolve('ui');
   assert.equal(assetPath(root, '/assets/app.js'), path.join(root, 'assets', 'app.js'));
   assert.throws(() => assetPath(root, '/%2e%2e/private'));
   assert.throws(() => assetPath(root, '/%2e%2e%5cprivate'));
+});
+
+test('fleet routes allow bounded admin snapshots and explicit server simulation operations',()=>{
+  const base='http://localhost:3000';
+  assert.ok(validateRequest(base,'/api/embedded/systems',{name:'Demo',location:'Lab',controllerMode:'simulation_mirror'}));
+  for(const operation of ['link','frame','unlink'])assert.ok(validateRequest(base,`/api/embedded/devices/abcd-1234/${operation}`,{}));
+  for(const operation of ['list','inspect','clone','play','pause','map'])assert.equal(validateRequest(base,'/api/simulation/'+operation,{}).timeout,180000);
+  assert.throws(()=>validateRequest(base,'/api/simulation/list'));
+  assert.throws(()=>validateRequest(base,'/api/simulation/private',{}));
+  assert.throws(()=>validateRequest(base,'/api/embedded/mirror/exchange',{}),'Device bearer exchange is not a browser admin route');
+  assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/frame',{data:'x'.repeat(9000)}));
+  assert.equal(validateRequest(base,'/api/simulation/create',{data:'x'.repeat(9000)}).timeout,180000);
 });
 test('camera metadata and media are read-only, bounded routes without URL injection', () => {
   assert.equal(validateRequest('http://localhost:3000', '/api/cameras/roads').url, 'http://localhost:3000/api/cameras/roads');

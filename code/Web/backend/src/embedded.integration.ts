@@ -43,6 +43,36 @@ test('ESP32 provisioning, scoped credentials, immutable queued commands, acknowl
     response=await exchange(rotated.token);assert.equal(response.status,200);assert.equal((await response.json()).next,null,'Reboot must not replay an old pending phase');
     assert.equal((await pool.query('SELECT status FROM embedded_commands WHERE id=$1',[b.id])).rows[0].status,'aborted');
     const newPhase=await call(path,cookies.admin,{redAxis:'east_west',redSeconds:25,requestId:randomUUID()});assert.equal(newPhase.status,201);
+    const current=(await newPhase.json()).command;
+    assert.equal((await(await exchange(rotated.token)).json()).next.id,current.id);
+    const tailRequest=randomUUID();
+    const tail=(await(await call(path,cookies.admin,{redAxis:'north_south',redSeconds:20,requestId:tailRequest})).json()).command;
+    const management=`/devices/${credential.deviceId}`;
+    assert.equal((await call(management+'/cancel-queued',cookies.user,{})).status,403);
+    assert.equal((await call(management+'/enabled',cookies.admin,{enabled:'false'})).status,400);
+    const cancelled=await call(management+'/cancel-queued',cookies.admin,{});
+    assert.deepEqual((await cancelled.json()).cancelled,[tail.id]);
+    assert.equal((await pool.query('SELECT status FROM embedded_commands WHERE id=$1',[current.id])).rows[0].status,'offered','Buffered commands must not be withdrawn');
+    assert.equal((await call(path,cookies.admin,{redAxis:'north_south',redSeconds:20,requestId:tailRequest})).status,409,'Cancelled requests cannot replay');
+    report={...report,phase:'green',activeId:current.id,remainingMs:24000};
+    assert.equal((await exchange(rotated.token)).status,200);
+    const queued=(await(await call(path,cookies.admin,{redAxis:'north_south',redSeconds:30,requestId:randomUUID()})).json()).command;
+    assert.equal((await call(management+'/enabled',cookies.admin,{enabled:false})).status,200);
+    assert.equal((await exchange(rotated.token)).status,401);
+    assert.equal((await call(path,cookies.admin,{redAxis:'east_west',redSeconds:20,requestId:randomUUID()})).status,404);
+    const preserved=(await pool.query('SELECT status,red_seconds FROM embedded_commands WHERE id=$1',[current.id])).rows[0];
+    assert.equal(preserved.status,'started');assert.equal(preserved.red_seconds,25);
+    assert.equal((await pool.query('SELECT status FROM embedded_commands WHERE id=$1',[queued.id])).rows[0].status,'aborted');
+    assert.equal((await call(management+'/enabled',cookies.admin,{enabled:true})).status,200);
+    assert.equal((await exchange(rotated.token)).status,200,'Re-enabled device resumes reporting its original phase');
+    assert.equal((await call(management+'/history',cookies.user)).status,403);
+    const history=await(await call(management+'/history',cookies.admin)).json();
+    assert.ok(['registered','credential_rotated','queue_cancelled','disabled','enabled'].every(action=>history.events.some((event:any)=>event.action===action)));
+    assert.ok(history.events.every((event:any)=>!JSON.stringify(event).includes(rotated.token)));
+    const originalQuery=pool.query;let queries=0;
+    pool.query=((...args:any[])=>{queries++;return (originalQuery as any).apply(pool,args);}) as typeof pool.query;
+    try { assert.equal((await call('/devices',cookies.admin)).status,200); assert.equal(queries,2,'One auth lookup plus one batched device query'); }
+    finally {pool.query=originalQuery;}
     assert.equal((await call(path,cookies.user,{redAxis:'north_south',redSeconds:25,requestId:randomUUID()})).status,403);
   } finally {
     await pool.query('DELETE FROM intersections WHERE id=$1',[intersectionId]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[users]);

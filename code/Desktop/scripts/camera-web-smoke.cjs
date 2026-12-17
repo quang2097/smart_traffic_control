@@ -18,7 +18,7 @@ app.whenReady().then(async () => {
       execArgv: ['--import', pathToFileURL(resolve(backend, 'node_modules/tsx/dist/loader.mjs')).href], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, silent: true });
     child.stderr.on('data', data => process.stderr.write(data));
     const details = await new Promise((resolve, reject) => { child.once('message', resolve); child.once('exit', code => reject(new Error(`Backend fixture exited: ${code}`))); });
-    if (details.error) throw new Error(details.error);
+    if ('error' in details) throw new Error(details.error || 'Backend fixture unavailable. Check the local PostgreSQL service and test configuration.');
     if (native) {
       window = BrowserWindow.getAllWindows()[0];
       await window.loadURL('traffic://app/');

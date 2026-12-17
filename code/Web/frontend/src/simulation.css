@@ -14,6 +14,7 @@
 .sim-toolbar .check input { width:auto; }
 .sim-viewport { position:relative;border:1px solid #c4d4c5;border-radius:12px;overflow:hidden;background:#152e28; }
 #sim-canvas { display:block;width:100%;height:auto;touch-action:none;cursor:grab; }
+#sim-canvas:focus-visible { outline:3px solid #f9e8af;outline-offset:-4px; }
 #sim-empty { position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#d6e9c3;pointer-events:none;text-align:center; }
 #sim-empty[hidden] { display:none; }
 .sim-metrics { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px; }
@@ -22,4 +23,9 @@
 .sim-metrics strong { font-size:23px; }
 .sim-groups { display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0; }
 .sim-groups p { font-size:12px;line-height:1.8; }
+.sim-cameras p,.sim-cameras caption { font-size:12px;line-height:1.8;color:#60776b; }
+.sim-camera-table { overflow-x:auto; }
+.sim-cameras table { width:100%;border-collapse:collapse; }
+.sim-cameras th,.sim-cameras td { padding:10px;border-bottom:1px solid #d6e2d5;text-align:left;font-size:12px; }
+.sim-cameras[hidden] { display:none; }
 @media(max-width:600px) { .sim-files,.sim-settings,.sim-groups { grid-template-columns:1fr; }.sim-metrics { grid-template-columns:1fr 1fr; }.sim-heading h3 { font-size:21px; } }

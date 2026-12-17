@@ -25,6 +25,15 @@ void frame(Environment& env,const std::string& schema) {
     for(std::size_t i=0;i<policyFeatures.size();++i){if(i)std::cout<<',';std::cout<<policyFeatures[i];}
     std::cout<<"],\"decisionReady\":"<<(env.current.decisionReady?"true":"false")<<",\"selectingGreen\":"<<(env.current.selectingGreen?"true":"false")<<",\"cameraLayout\":[";
     for(std::size_t i=0;i<env.regions.size();++i){if(i)std::cout<<',';std::cout<<'['<<env.regions[i].lightId<<','<<env.regions[i].group<<']';}
+    std::cout<<"],\"cameraQueueAgeRule\":\"continuous_nonempty_v1\",\"cameras\":[";
+    for(std::size_t i=0;i<env.regions.size();++i) {
+        if(i)std::cout<<',';
+        const auto& region=env.regions[i];const auto& q=env.current.lights.at(region.lightId);
+        std::cout<<"{\"signalId\":"<<region.lightId<<",\"group\":"<<region.group<<",\"queueCode\":"<<q.category
+          <<",\"queueAge\":"<<q.queueAge<<",\"queueStartedAt\":";
+        if(q.category>0)std::cout<<q.queueChanged;else std::cout<<"null";
+        std::cout<<'}';
+    }
     std::cout<<"],\"vehicles\":[";
     std::size_t count=0;
     for(auto& v:sim.entities()) {
@@ -46,6 +55,10 @@ void frame(Environment& env,const std::string& schema) {
 }
 int main(int argc,char** argv) {
     try {
+        if(argc==2 && std::string(argv[1])=="--health") {
+            std::cout << "{\"protocol\":1,\"ready\":true}\n" << std::flush;
+            return 0;
+        }
         std::string schema="traffic_v2";std::vector<char*> args{argv[0]};
         for(int i=1;i<argc;++i){if(std::string(argv[i])=="--app-schema"){if(++i>=argc)throw std::runtime_error("Missing app schema");schema=argv[i];}else args.push_back(argv[i]);}
         auto config=parse(static_cast<int>(args.size()),args.data());Environment env(config);std::string line;

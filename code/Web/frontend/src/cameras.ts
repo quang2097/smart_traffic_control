@@ -6,7 +6,17 @@ export function stopCameraViewer() { cleanup(); cleanup = () => {}; }
 
 export function mountCameraViewer(host: HTMLElement, api: Api) {
   stopCameraViewer();
-  host.innerHTML = `<details open class="camera-panel"><summary><span>Quan sát giao thông Hà Nội</span><span class="role">Bản thử nghiệm web</span></summary><p class="camera-intro">Chọn tuyến đường, sau đó chọn camera trên tuyến. Nguồn iHanoi chưa được tích hợp; hình minh họa được gắn nhãn DEMO. Camera thật cần nguồn được cấp quyền.</p><div class="camera-selectors"><label for="camera-road">1. Chọn tuyến đường<select id="camera-road" disabled><option value="">Đang tải tuyến đường…</option></select></label><label for="camera-choice">2. Chọn camera trên tuyến<select id="camera-choice" disabled><option value="">Chọn tuyến đường trước</option></select></label></div><p id="camera-status" role="status" aria-live="polite">Đang tải danh sách…</p><div class="camera-heading"><div><h3 id="camera-name">Chưa chọn camera</h3><p id="camera-source"></p></div><span id="camera-kind" class="role" hidden></span></div><div class="camera-screen"><img id="camera-image" alt="" hidden><p id="camera-placeholder">Hình ảnh camera sẽ hiển thị ở đây.</p></div><div class="camera-toolbar"><p id="camera-time">Không có dữ liệu camera.</p><div><button type="button" id="camera-reconnect" disabled>Kết nối lại</button><button type="button" id="camera-stop" disabled>Dừng xem</button></div></div><p class="camera-footnote">Đây là màn hình quan sát. Hình ảnh không xác nhận trạng thái đèn và không tự động điều khiển tín hiệu. Ảnh định kỳ không phải video liên tục; thời gian nhận ảnh không phải thời gian camera ghi hình.</p></details>`;
+  host.innerHTML = `<details open class="camera-panel"><summary><span>Quan sát giao thông Hà Nội</span><span class="role">Bản thử nghiệm web</span></summary><p class="camera-intro">Chọn tuyến đường và camera. Hình minh họa luôn có nhãn DEMO.</p><details id="camera-selector-sheet" open><summary>Chọn / đổi camera</summary><label class="field-help">Tìm tuyến đường / camera<input id="camera-search" type="search" placeholder="Nhập tên tuyến đường hoặc camera"></label><div id="camera-recents" class="ai-button-row" aria-label="Camera đã xem gần đây"></div><div class="camera-selectors"><label for="camera-road">1. Chọn tuyến đường<select id="camera-road" disabled><option value="">Đang tải tuyến đường…</option></select></label><label for="camera-choice">2. Chọn camera trên tuyến<select id="camera-choice" disabled><option value="">Chọn tuyến đường trước</option></select></label></div></details><p id="camera-status" role="status" aria-live="polite">Đang tải danh sách…</p><div class="camera-heading"><div><h3 id="camera-name">Chưa chọn camera</h3><p id="camera-source"></p></div><span id="camera-kind" class="role" hidden></span></div><div class="camera-screen"><span id="camera-overlay" class="camera-overlay" hidden></span><img id="camera-image" alt="" hidden><p id="camera-placeholder">Hình ảnh camera sẽ hiển thị ở đây.</p><div class="camera-fullscreen-controls"><button type="button" id="camera-exit-fullscreen">Thu gọn</button><button type="button" id="camera-stop-fullscreen">Dừng xem</button></div></div><div class="camera-toolbar"><p id="camera-time">Không có dữ liệu camera.</p><div><button type="button" id="camera-change">Đổi camera</button><button type="button" id="camera-fullscreen">Toàn màn hình</button><button type="button" id="camera-retry-list">Tải danh sách</button><button type="button" id="camera-reconnect" disabled>Kết nối lại</button><button type="button" id="camera-stop" disabled>Dừng xem</button></div></div><p class="camera-footnote">Đây là màn hình quan sát. Hình ảnh không xác nhận trạng thái đèn và không tự động điều khiển tín hiệu. Ảnh định kỳ không phải video liên tục; thời gian nhận ảnh không phải thời gian camera ghi hình.</p></details>`;
+  const picker = host.querySelector<HTMLDetailsElement>('#camera-selector-sheet')!;
+  host.querySelector<HTMLButtonElement>('#camera-change')!.onclick = () => { picker.open = true; host.querySelector<HTMLInputElement>('#camera-search')!.focus(); picker.scrollIntoView({ block: 'nearest' }); };
+  const fullscreen = host.querySelector<HTMLButtonElement>('#camera-fullscreen')!;
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.onclick = async () => {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await host.querySelector<HTMLElement>('.camera-screen')!.requestFullscreen(); }
+    catch { host.querySelector('#camera-status')!.textContent = 'Thiết bị này không mở được chế độ toàn màn hình.'; }
+  };
+  host.querySelector<HTMLButtonElement>('#camera-exit-fullscreen')!.onclick = () => { void document.exitFullscreen(); };
+  host.querySelector<HTMLButtonElement>('#camera-stop-fullscreen')!.onclick = () => host.querySelector<HTMLButtonElement>('#camera-stop')!.click();
   const panel = host.querySelector<HTMLDetailsElement>('details')!;
   panel.querySelector('.role')!.textContent = 'Quan sát camera · Thử nghiệm';
   const roads = host.querySelector<HTMLSelectElement>('#camera-road')!;
@@ -26,6 +36,8 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
     picture.onload = null; picture.onerror = null; picture.removeAttribute('src'); picture.hidden = true;
     if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = '';
     placeholder.textContent = message; placeholder.hidden = false;
+    const overlay = host.querySelector('#camera-overlay');
+    if (overlay) overlay.textContent = `${host.querySelector('#camera-name')!.textContent} · ${host.querySelector('#camera-kind')!.textContent} · ${message}`;
     time.textContent = 'Không hiển thị khung hình cũ.'; stop.disabled = true;
     return cancelCameraMedia().catch(() => {});
   };
@@ -40,11 +52,15 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
     reconnect.disabled = !camera;
     const badge = host.querySelector<HTMLElement>('#camera-kind')!;
     badge.hidden = !camera;
+    host.querySelector<HTMLElement>('#camera-overlay')!.hidden = !camera;
     host.querySelector('#camera-name')!.textContent = camera?.name ?? 'Chưa chọn camera';
     host.querySelector('#camera-source')!.textContent = camera?.source ?? '';
     if (!camera) { placeholder.textContent = 'Chọn camera trên tuyến đường.'; report('Chọn camera để bắt đầu quan sát.'); return; }
     if (!/^\/api\/cameras\/[a-z0-9-]+\/(snapshot|stream)$/.test(camera.mediaPath)) { report('Đường dẫn camera không hợp lệ.', true); return; }
     badge.textContent = camera.kind === 'demo' ? 'DEMO · Không phải camera thật' : camera.kind === 'mjpeg' ? 'Luồng MJPEG' : `Ảnh mỗi ${camera.refreshSeconds}s`;
+    host.querySelector('#camera-overlay')!.textContent = `${camera.name} · ${badge.textContent}`;
+    picker.open = false;
+    rememberCamera(camera);
     stop.disabled = false;
     if (camera.kind === 'mjpeg') {
       report('Đang mở luồng camera. Mỗi phiên xem tối đa 60 giây.');
@@ -83,7 +99,7 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
     };
     void update();
   }
-  roads.onchange = async () => {
+  async function loadRoadCameras() {
     revision++; const current = ++roadRevision; clearMedia('Chọn camera trên tuyến đường.'); cameras = [];
     choices.disabled = true; reconnect.disabled = true;
     options(choices, [], roads.value ? 'Đang tải camera…' : 'Chọn tuyến đường trước');
@@ -95,7 +111,8 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
       cameras = data.cameras; options(choices, cameras, cameras.length ? 'Chọn camera' : 'Tuyến đường chưa có camera');
       choices.disabled = !cameras.length; report(`${cameras.length} camera trên tuyến ${data.road.name}.`);
     } catch (error) { if (!disposed && current === roadRevision) { options(choices, [], 'Không tải được camera'); report((error as Error).message, true); } }
-  };
+  }
+  roads.onchange = () => { void loadRoadCameras(); };
   choices.onchange = () => { void chooseCamera(); };
   reconnect.onclick = () => { void chooseCamera(); };
   stop.onclick = () => { revision++; clearMedia('Đã dừng xem camera.'); report('Đã dừng. Nhấn Kết nối lại để xem tiếp.'); };
@@ -109,12 +126,36 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
   window.addEventListener('pagehide', pause);
   host.addEventListener('camera-pause', pause);
   panel.ontoggle = () => { if (panel.open && choices.value) void chooseCamera(); else if (!panel.open) { revision++; clearMedia('Đã đóng màn hình quan sát.'); } };
-  void api('/api/cameras/roads').then(data => {
+  type Recent = { road: string; camera: string; name: string };
+  let recent: Recent[] = [];
+  try { const stored = JSON.parse(localStorage.getItem('smart-traffic.recent-cameras') || '[]'); if (Array.isArray(stored)) recent = stored.filter(entry => typeof entry.road === 'string' && typeof entry.camera === 'string' && typeof entry.name === 'string').slice(0, 5); } catch { /* Ignore invalid appearance history. */ }
+  function drawRecents() {
+    const target = host.querySelector('#camera-recents')!; target.replaceChildren();
+    for (const entry of recent) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = entry.name; button.title = 'Xem lại camera này';
+      button.onclick = async () => { roads.value = entry.road; await loadRoadCameras(); choices.value = entry.camera; await chooseCamera(); };
+      target.append(button);
+    }
+  }
+  function rememberCamera(camera: Camera) {
+    recent = [{ road: roads.value, camera: camera.id, name: camera.name }, ...recent.filter(entry => entry.camera !== camera.id || entry.road !== roads.value)].slice(0, 5);
+    localStorage.setItem('smart-traffic.recent-cameras', JSON.stringify(recent)); drawRecents();
+  }
+  host.querySelector<HTMLInputElement>('#camera-search')!.oninput = event => {
+    const query = (event.target as HTMLInputElement).value.toLocaleLowerCase('vi');
+    for (const select of [roads, choices]) for (const option of select.options) option.hidden = Boolean(option.value) && !option.text.toLocaleLowerCase('vi').includes(query);
+  };
+  drawRecents();
+  const loadRoads = () => api('/api/cameras/roads').then(data => {
     if (disposed) return;
+    const previous = roads.value;
     options(roads, data.roads, data.roads.length ? 'Chọn tuyến đường' : 'Chưa cấu hình nguồn camera');
+    if (data.roads.some((road: { id: string }) => road.id === previous)) roads.value = previous;
     roads.disabled = !data.roads.length;
     report(data.roads.length ? 'Chọn tuyến đường để xem danh sách camera.' : 'Chưa có nguồn camera. Quản trị viên máy chủ cần cấu hình nguồn được cấp quyền.');
   }).catch(error => { if (!disposed) { options(roads, [], 'Không tải được tuyến đường'); report(error.message, true); } });
+  host.querySelector<HTMLButtonElement>('#camera-retry-list')!.onclick = () => { void loadRoads(); };
+  void loadRoads();
   cleanup = () => {
     disposed = true; revision++; clearMedia('');
     document.removeEventListener('visibilitychange', visibility);

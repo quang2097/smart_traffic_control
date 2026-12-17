@@ -1,11 +1,14 @@
 import "./style.css";
 import "./ai-demo.css";
-import { mountAiDemo, stopAiDemo } from "./ai-demo";
-import { mountDashboard, stopDashboard } from "./traffic";
+import "./design.css";
+import { shellMarkup, mountWorkspaces, stopWorkspaces } from "./workspaces";
+import { stopEmbedded } from "./embedded";
+import { stopAiDemo } from "./ai-demo";
+import { stopDashboard } from "./traffic";
 import { request, mountConnection } from "./connection";
-import { mountCameraViewer, stopCameraViewer } from './cameras';
+import { stopCameraViewer } from './cameras';
 import { mountRecovery } from './recovery';
-import { mountSimulation, stopSimulation } from './simulation';
+import { stopSimulation } from './simulation';
 type User = {
   id: string;
   name: string;
@@ -21,8 +24,30 @@ let resetToken = new URLSearchParams(location.search).get("token") || "";
 // Keep the reset secret out of subsequent URLs and browser referrers.
 if (resetToken) history.replaceState(null, "", "/reset-password");
 const root = document.querySelector<HTMLDivElement>("#app")!;
+window.addEventListener('traffic-session-expired', () => {
+  if (!user) return;
+  user = null;
+  mode = 'login';
+  challengeId = resetToken = '';
+  changingAccount = false;
+  render();
+  feedback('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', true);
+});
+let sessionCheckBusy = false;
+async function verifyActiveSession() {
+  if (!user || document.hidden || sessionCheckBusy) return;
+  sessionCheckBusy = true;
+  try { await request('/api/auth/me'); }
+  catch { /* A connection failure does not revoke a session. */ }
+  finally { sessionCheckBusy = false; }
+}
+setInterval(() => { void verifyActiveSession(); }, 30000);
+document.addEventListener('visibilitychange', () => { void verifyActiveSession(); });
+// pagehide disposes local resources; a cached page needs a fresh session check
+// and newly mounted workspaces when the browser restores it from history.
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 const icon = `<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="10" y="3" width="12" height="23" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="9" r="2" fill="currentColor"/><circle cx="16" cy="15" r="2" fill="currentColor"/><circle cx="16" cy="21" r="2" fill="currentColor"/><path d="M16 26v5" stroke="currentColor" stroke-width="2"/></svg>`;
-const arrow = '<span aria-hidden="true">↗</span>';
+const arrow = '';
 const roleNames = {
   admin: "Quản trị viên",
   user: "Người dùng",
@@ -50,7 +75,7 @@ function passwordField(
   autocomplete: string,
   min = 1,
 ) {
-  return `<label for="${id}">${label}</label><div class="password"><input id="${id}" name="${id}" type="password" autocomplete="${autocomplete}" placeholder="${min === 12 ? "Tối thiểu 12 ký tự" : "Nhập mật khẩu của bạn"}" required minlength="${min}" maxlength="128"><button type="button" class="reveal" aria-label="Hiện mật khẩu" aria-pressed="false" data-for="${id}">Hiện</button></div>`;
+  return `<label for="${id}">${label}</label>${min === 12 && id === "password" ? '<p id="password-rules" class="field-help">12–128 ký tự. Dùng mật khẩu riêng cho tài khoản này.</p>' : ""}<div class="password"><input id="${id}" name="${id}" type="password" autocomplete="${autocomplete}" placeholder="${min === 12 ? "Tối thiểu 12 ký tự" : "Nhập mật khẩu của bạn"}" required minlength="${min}" maxlength="128" ${min === 12 && id === "password" ? 'aria-describedby="password-rules"' : ""}><button type="button" class="reveal" aria-label="Hiện mật khẩu" aria-pressed="false" data-for="${id}">Hiện</button></div>`;
 }
 function recoveryFields() {
   return `<div class="form-options"><label class="check"><input type="checkbox" id="admin-recovery"> Tôi là quản trị viên</label></div><div id="recovery-identity"><label for="name">Họ và tên</label><input id="name" name="name" autocomplete="name" required maxlength="200" placeholder="Họ tên đã đăng ký"><label for="phone">Số điện thoại</label><input id="phone" name="phone" type="tel" autocomplete="tel" required minlength="7" maxlength="25" placeholder="Số điện thoại liên hệ"><label for="accountId">Mã tài khoản</label><input id="accountId" name="accountId" required maxlength="100" placeholder="Mã tài khoản được cấp"></div>`;
@@ -59,6 +84,10 @@ function creationFields() {
   return `<label for="name">Họ và tên</label><input id="name" name="name" autocomplete="off" required maxlength="200" placeholder="Họ tên người dùng"><label for="role">Vai trò</label><select id="role" name="role" required><option value="user">Người dùng</option><option value="admin">Quản trị viên</option></select>`;
 }
 function render() {
+  clearInterval(otpTimer);
+  document.body.classList.toggle("signed-in", mode === "account");
+  stopWorkspaces();
+  stopEmbedded();
   stopSimulation();
   stopAiDemo();
   stopDashboard();
@@ -75,10 +104,9 @@ function render() {
   };
   const subtitles = {
     login: "Đăng nhập để tiếp tục với Smart Traffic.",
-    forgot:
-      "Nhập email, họ tên, số điện thoại và mã tài khoản để yêu cầu đặt lại mật khẩu. Quản trị viên chỉ cần email.",
-    otp: "Nhập mã OTP gồm 6 chữ số được gửi đến email đã đăng ký. Mã có hiệu lực 5 phút và chỉ dùng được một lần.",
-    reset: "Chọn mật khẩu mới để bảo vệ tài khoản của bạn.",
+    forgot: "Bước 1 / 3 · Xác định tài khoản. Mã tài khoản được cấp khi tạo tài khoản; liên hệ quản trị viên nếu bạn không còn mã.",
+    otp: "Bước 2 / 3 · Xác thực email. Mã gồm 6 chữ số, có hiệu lực 5 phút và chỉ dùng được một lần.",
+    reset: "Bước 3 / 3 · Chọn mật khẩu mới có ít nhất 12 ký tự.",
     change: "Nhập mật khẩu mới và xác nhận để cập nhật tài khoản.",
     create: "Nhập thông tin đăng nhập và vai trò cho tài khoản mới.",
     account: "Giám sát và cấu hình tín hiệu tại các nút giao.",
@@ -88,29 +116,11 @@ function render() {
     subtitles.forgot = 'Xác thực bằng OTP gửi đến email của bạn trước khi nhập mật khẩu mới.';
   }
   document.title = `${titles[mode].replace(/[.?]$/, '')} · Smart Traffic`;
-  root.innerHTML = `<main class="layout"><aside class="story"><a class="brand" href="/">${icon}<span>smart<span class="brand-light">traffic</span><sup>®</sup></span></a><div class="story-body"><div class="eyebrow"><span></span> DI CHUYỂN THÔNG MINH HƠN</div><h1>Nhịp đèn thông minh.<br>Giao thông<br><em>thông suốt.</em></h1><p>Giám sát nút giao, điều phối tín hiệu.<br>Một hệ thống cho những hành trình an toàn.</p><div class="signal-art" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="story-foot"><span>THÔNG MINH. AN TOÀN. TIỆN LỢI.</span><span>01 — 03</span></div></aside><section class="content"><div class="top-note">ĐIỀU KHIỂN ĐÈN GIAO THÔNG <span>●</span></div><div class="form-wrap"><div class="section-tag">${mode === "account" ? "KẾT NỐI THÀNH CÔNG" : "TÀI KHOẢN CỦA BẠN"}</div><h2>${titles[mode]}</h2><p class="subtitle">${subtitles[mode]}</p><div id="feedback" role="status" aria-live="polite" tabindex="-1" hidden></div>${mode === "account" ? `<div class="account"><div class="avatar">✓</div><h3 id="account-name"></h3><p id="account-email"></p><p id="account-id"></p><span class="role">${user ? roleNames[user.role] : ""}</span><p class="account-note">Bạn đã xác thực thành công vào hệ thống Smart Traffic.</p>${user && user.role === "admin" ? `<button class="primary" id="create-user">Tạo tài khoản ${arrow}</button>` : ""}<button class="primary" id="change-password">Đổi mật khẩu ${arrow}</button><button class="primary" id="logout">Đăng xuất ${arrow}</button></div>` : `<form id="auth-form">${mode === "create" ? creationFields() : ""}${!changing && mode !== "otp" ? '<label for="email">Địa chỉ email</label><input id="email" name="email" type="email" autocomplete="username" placeholder="ban@example.com" required maxlength="254">' : ""}${mode === "forgot" ? recoveryFields() : ""}${mode === "otp" ? '<label for="code">Mã OTP qua email</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="Nhập 6 chữ số" required>' : ""}${mode !== "forgot" && mode !== "otp" ? passwordField(changing || mode === "create" ? "Mật khẩu mới" : "Mật khẩu", "password", changing || mode === "create" ? "new-password" : "current-password", changing || mode === "create" ? 12 : 1) : ""}${changing || mode === "create" ? passwordField("Xác nhận mật khẩu", "confirm", "new-password", 12) : ""}${mode === "login" ? '<div class="form-options"><label class="check"><input type="checkbox" name="remember"> Ghi nhớ đăng nhập</label><button type="button" class="text-button" id="forgot">Quên mật khẩu?</button></div>' : ""}<button class="primary" type="submit">${mode === "create" ? "Tạo tài khoản" : mode === "login" ? "Đăng nhập" : mode === "forgot" ? "Gửi mã OTP qua email" : mode === "otp" ? "Xác nhận mã OTP" : "Lưu mật khẩu mới"} ${arrow}</button>${mode !== "login" ? `<button type="button" class="back" id="back">${mode === "change" || mode === "create" ? "← Quay lại tài khoản" : "← Quay lại đăng nhập"}</button>` : ""}</form>${mode === "login" ? '<div class="help"><span class="help-icon">i</span><p>Chưa có tài khoản?<br><span>Liên hệ quản trị viên hệ thống để được cấp quyền truy cập.</span></p></div>' : ""}`}</div><footer><span>© ${new Date().getFullYear()} Smart Traffic</span><span class="secure"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1 2 3v4c0 4 6 7 6 7s6-3 6-7V3L8 1Z" stroke="currentColor"/><path d="m5 7 2 2 4-4" stroke="currentColor"/></svg> Kết nối được bảo mật</span></footer></section></main>`;
+  root.innerHTML = mode === "account" && user ? shellMarkup(user) : `<main class="layout"><aside class="story"><a class="brand" href="/">${icon}<span>smart<span class="brand-light">traffic</span><sup>®</sup></span></a><div class="story-body"><div class="eyebrow"><span></span> DI CHUYỂN THÔNG MINH HƠN</div><h1>Nhịp đèn thông minh.<br>Giao thông<br><em>thông suốt.</em></h1><p>Giám sát nút giao, điều phối tín hiệu.<br>Một hệ thống cho những hành trình an toàn.</p><div class="signal-art" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="story-foot"><span>THÔNG MINH. AN TOÀN. TIỆN LỢI.</span><span>01 — 03</span></div></aside><section class="content"><div class="top-note">ĐIỀU KHIỂN ĐÈN GIAO THÔNG <span>●</span></div><div class="form-wrap"><div class="section-tag">${mode === "account" ? "ĐÃ ĐĂNG NHẬP" : "TÀI KHOẢN CỦA BẠN"}</div><h2>${titles[mode]}</h2><p class="subtitle">${subtitles[mode]}</p><div id="feedback" role="status" aria-live="polite" tabindex="-1" hidden></div>${mode === "account" ? `<div class="account"><div class="avatar">✓</div><h3 id="account-name"></h3><p id="account-email"></p><p id="account-id"></p><span class="role">${user ? roleNames[user.role] : ""}</span><p class="account-note">Bạn đã xác thực thành công vào hệ thống Smart Traffic.</p>${user && user.role === "admin" ? `<button class="primary" id="create-user">Tạo tài khoản ${arrow}</button>` : ""}<button class="primary" id="change-password">Đổi mật khẩu ${arrow}</button><button class="primary" id="logout">Đăng xuất ${arrow}</button></div>` : `<form id="auth-form">${mode === "create" ? creationFields() : ""}${!changing && mode !== "otp" ? '<label for="email">Địa chỉ email</label><input id="email" name="email" type="email" autocomplete="username" placeholder="ban@example.com" required maxlength="254">' : ""}${mode === "forgot" ? recoveryFields() : ""}${mode === "otp" ? '<label for="code">Mã OTP qua email</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="Nhập 6 chữ số" required>' : ""}${mode !== "forgot" && mode !== "otp" ? passwordField(changing || mode === "create" ? "Mật khẩu mới" : "Mật khẩu", "password", changing || mode === "create" ? "new-password" : "current-password", changing || mode === "create" ? 12 : 1) : ""}${changing || mode === "create" ? passwordField("Xác nhận mật khẩu", "confirm", "new-password", 12) : ""}${mode === "login" ? '<div class="form-options"><label class="check"><input type="checkbox" name="remember"> Ghi nhớ đăng nhập</label><button type="button" class="text-button" id="forgot">Quên mật khẩu?</button></div>' : ""}<button class="primary" type="submit">${mode === "create" ? "Tạo tài khoản" : mode === "login" ? "Đăng nhập" : mode === "forgot" ? "Gửi mã OTP qua email" : mode === "otp" ? "Xác nhận mã OTP" : "Lưu mật khẩu mới"} ${arrow}</button>${mode !== "login" ? `<button type="button" class="back" id="back">${mode === "change" || mode === "create" ? "← Quay lại tài khoản" : "← Quay lại đăng nhập"}</button>` : ""}</form>${mode === "login" ? '<div class="help"><span class="help-icon">i</span><p>Chưa có tài khoản?<br><span>Liên hệ quản trị viên hệ thống để được cấp quyền truy cập.</span></p></div>' : ""}`}</div><footer><span>© ${new Date().getFullYear()} Smart Traffic</span><span class="secure"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1 2 3v4c0 4 6 7 6 7s6-3 6-7V3L8 1Z" stroke="currentColor"/><path d="m5 7 2 2 4-4" stroke="currentColor"/></svg> Truy cập theo quyền tài khoản</span></footer></section></main>`;
   if (user && mode === "account") {
-    root.querySelector(".layout")!.classList.add("dashboard-layout");
-    root.querySelector('.account')!.insertAdjacentHTML('afterend', `<nav class="workspace-nav" aria-label="Không gian làm việc"><button type="button" data-workspace="ai-workspace" aria-current="page">Video & AI demo</button><button type="button" data-workspace="traffic-dashboard">Điều khiển giao thông</button><button type="button" data-workspace="camera-observation">Camera</button></nav><section id="ai-workspace" aria-label="Video và AI demo"></section><section id="traffic-dashboard" aria-label="Điều khiển giao thông" hidden></section><section id="camera-observation" aria-label="Quan sát giao thông Hà Nội" hidden></section>`);
-    mountAiDemo(root.querySelector('#ai-workspace')!, user.role);
-    root.querySelector('.workspace-nav')!.insertAdjacentHTML('beforeend','<button type="button" data-workspace="traffic-simulation">Mô phỏng bản đồ</button>');
-    root.querySelector('#camera-observation')!.insertAdjacentHTML('afterend','<section id="traffic-simulation" aria-label="Mô phỏng từ bản đồ và policy" hidden></section>');
-    let trafficMounted = false, cameraMounted = false, simulationMounted = false;
-    root.querySelectorAll<HTMLButtonElement>('[data-workspace]').forEach(button => button.onclick = () => {
-      const selected = button.dataset.workspace!;
-      if (selected !== 'ai-workspace') root.querySelector('#ai-workspace')!.dispatchEvent(new Event('demo-pause'));
-      if (selected !== 'camera-observation') root.querySelector('#camera-observation')!.dispatchEvent(new Event('camera-pause'));
-      if (selected !== 'traffic-simulation') root.querySelector('#traffic-simulation')!.dispatchEvent(new Event('simulation-pause'));
-      root.querySelectorAll<HTMLButtonElement>('[data-workspace]').forEach(item => { if (item === button) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current'); });
-      for (const id of ['ai-workspace', 'traffic-dashboard', 'camera-observation', 'traffic-simulation']) (root.querySelector(`#${id}`) as HTMLElement).hidden = id !== selected;
-      if (selected === 'traffic-dashboard' && !trafficMounted) { mountDashboard(root.querySelector('#traffic-dashboard')!, user!.role, api); trafficMounted = true; }
-      if (selected === 'camera-observation' && !cameraMounted) { mountCameraViewer(root.querySelector('#camera-observation')!, api); cameraMounted = true; }
-      if (selected === 'traffic-simulation' && !simulationMounted) { mountSimulation(root.querySelector('#traffic-simulation')!, user!.role); simulationMounted = true; }
-    });
-    if (user.role === 'user') root.querySelector<HTMLButtonElement>('[data-workspace="traffic-dashboard"]')!.click();
-    document.querySelector("#account-name")!.textContent = user.name;
-    document.querySelector("#account-email")!.textContent = user.email;
-    document.querySelector("#account-id")!.textContent = `Mã tài khoản: ${user.id}`;
+    mountWorkspaces(root, user, api);
+    const setup = document.querySelector<HTMLDetailsElement>(".connection-panel");
+    if (setup) setup.open = false;
   }
   document.querySelector("#forgot")?.addEventListener("click", () => {
     changingAccount = false;
@@ -156,7 +166,24 @@ function render() {
       input.required = !exempt;
     });
   });
-  document.querySelector("#auth-form")?.addEventListener("submit", submit);
+  const authForm = document.querySelector<HTMLFormElement>("#auth-form");
+  authForm?.addEventListener("submit", submit);
+  authForm?.addEventListener('invalid', event => showFieldError(event.target as HTMLInputElement, (event.target as HTMLInputElement).validationMessage), true);
+  authForm?.addEventListener('input', event => {
+    const field = event.target as HTMLInputElement;
+    field.removeAttribute('aria-invalid');
+    document.getElementById(`${field.id}-error`)?.remove();
+    const described = (field.getAttribute('aria-describedby') || '').split(' ').filter(id => id && id !== `${field.id}-error`);
+    if (described.length) field.setAttribute('aria-describedby', described.join(' ')); else field.removeAttribute('aria-describedby');
+    if (field.id === 'confirm') field.setCustomValidity('');
+  });
+  if (mode === 'otp') mountOtpControls();
+  if (mode === 'forgot' && recoveryIdentity) {
+    for (const [key, value] of Object.entries(recoveryIdentity)) {
+      const field = authForm?.elements.namedItem(key);
+      if (field instanceof HTMLInputElement) field.value = value;
+    }
+  }
   mountRecovery(root, mode === 'account' ? user?.role ?? null : null, api, mode === 'forgot' && !changingAccount);
   if (changingAccount && mode === 'forgot' && user) {
     document.querySelector('#back')!.textContent = '← Quay lại tài khoản';
@@ -179,6 +206,7 @@ function render() {
         await api("logout", {});
         user = null;
         mode = "login";
+        history.replaceState(null, "", "/");
         render();
       } catch (error) {
         feedback((error as Error).message, true);
@@ -186,6 +214,48 @@ function render() {
       }
     });
 }
+
+let recoveryIdentity: Record<string, string> | undefined;
+let resendAt = 0;
+let otpTimer: ReturnType<typeof setInterval> | undefined;
+function showFieldError(field: HTMLInputElement, message: string) {
+  field.setAttribute('aria-invalid', 'true');
+  const id = `${field.id}-error`;
+  document.getElementById(id)?.remove();
+  const hint = document.createElement('p'); hint.id = id; hint.className = 'field-error'; hint.textContent = message;
+  (field.closest('.password') || field).after(hint);
+  field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
+}
+function mountOtpControls() {
+  const form = document.querySelector<HTMLFormElement>('#auth-form')!;
+  const hint = document.createElement('p'); hint.className = 'field-help';
+  const email = recoveryIdentity?.email || '';
+  hint.textContent = `Email đã nhập: ${email.replace(/^(.)(.*)(@.*)$/, '$1•••$3')}. Nếu thông tin khớp, mã sẽ được gửi đến email đăng ký.`;
+  const resend = document.createElement('button'); resend.type = 'button'; resend.className = 'back';
+  const change = document.createElement('button'); change.type = 'button'; change.className = 'back'; change.textContent = 'Sửa email / thông tin tài khoản';
+  form.querySelector('#code')!.after(hint);
+  form.append(resend, change);
+  const tick = () => { const seconds = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000)); resend.disabled = seconds > 0 || !recoveryIdentity; resend.textContent = seconds ? `Gửi lại sau ${seconds} giây` : 'Gửi lại mã OTP'; };
+  tick(); otpTimer = setInterval(tick, 1000);
+  resend.onclick = async () => {
+    resend.disabled = true;
+    try { const result = await api('forgot-password', recoveryIdentity); if (!form.isConnected) return; challengeId = result.challengeId; resendAt = Date.now() + 60000; feedback(result.message); }
+    catch (error) { feedback((error as Error).message, true); }
+    finally { tick(); }
+  };
+  change.onclick = () => { mode = 'forgot'; render(); };
+}
+function showCreatedAccount(account: User) {
+  const card = document.createElement('section'); card.className = 'surface-card onboarding-result';
+  const title = document.createElement('h2'); title.textContent = 'Tài khoản đã được tạo';
+  const details = document.createElement('p'); details.textContent = `${account.name} · ${roleNames[account.role]} · ${account.email}`;
+  const identity = document.createElement('p'); identity.textContent = `Mã tài khoản: ${account.id}`;
+  const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'Sao chép mã tài khoản';
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(account.id); copy.textContent = 'Đã sao chép'; } catch { copy.textContent = 'Chọn mã phía trên để sao chép'; } };
+  const next = document.createElement('p'); next.textContent = 'Chuyển mã tài khoản và hướng dẫn đăng nhập cho người được cấp quyền qua kênh phù hợp. Mã này cần cho việc khôi phục tài khoản.';
+  card.append(title, details, identity, copy, next); document.querySelector('#feedback')!.after(card);
+}
+
 function feedback(message: string, error = false) {
   const el = document.querySelector<HTMLDivElement>("#feedback")!;
   el.hidden = false;
@@ -201,6 +271,7 @@ async function submit(event: Event) {
   const button = form.querySelector<HTMLButtonElement>("[type=submit]")!;
   const password = String(data.get("password") || "");
   if ((mode === "reset" || mode === "change" || mode === "create") && password !== data.get("confirm")) {
+    showFieldError(form.querySelector<HTMLInputElement>("#confirm")!, "Mật khẩu xác nhận không khớp.");
     feedback("Mật khẩu xác nhận không khớp.", true);
     return;
   }
@@ -218,6 +289,7 @@ async function submit(event: Event) {
       if (!form.isConnected) return;
       mode = "account";
       render();
+      showCreatedAccount(result.user);
       feedback(`${result.message} Mã tài khoản: ${result.user.id}`);
     } else if (mode === "login") {
       const result = await api("login", {
@@ -230,6 +302,10 @@ async function submit(event: Event) {
       mode = "account";
       render();
     } else if (mode === "forgot") {
+      recoveryIdentity = {
+        email: String(data.get("email")).trim(), name: String(data.get("name") || "").trim(),
+        phone: String(data.get("phone") || "").trim(), accountId: String(data.get("accountId") || "").trim(),
+      };
       const result = await api("forgot-password", {
         email: String(data.get("email")).trim(),
         name: String(data.get("name") || "").trim(),
@@ -238,6 +314,7 @@ async function submit(event: Event) {
       });
       if (!form.isConnected) return;
       challengeId = result.challengeId;
+      resendAt = Date.now() + 60000;
       mode = "otp";
       render();
       feedback(result.message);
@@ -298,3 +375,21 @@ async function initialize() {
 }
 mountConnection();
 void initialize();
+
+window.addEventListener('traffic-back', event => {
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+  if (dialog) { event.preventDefault(); dialog.close(); return; }
+  if (document.fullscreenElement) { event.preventDefault(); void document.exitFullscreen(); return; }
+  const expandedMap = document.querySelector('.sim-viewer.is-expanded #sim-expand') as HTMLButtonElement | null;
+  if (expandedMap) { event.preventDefault(); expandedMap.click(); return; }
+  const profile = document.querySelector<HTMLDetailsElement>('.profile-menu[open]');
+  if (profile) { event.preventDefault(); profile.open = false; profile.querySelector('summary')?.focus(); return; }
+  const more = document.querySelector<HTMLButtonElement>('.workspace-nav.is-expanded #more-workspaces');
+  if (more) { event.preventDefault(); more.click(); return; }
+  const back = document.querySelector<HTMLButtonElement>('#back');
+  if (back) { event.preventDefault(); back.click(); return; }
+  if (user && mode === 'account' && (history.state?.workspaceDepth > 0 || location.hash !== '#monitor')) {
+    event.preventDefault();
+    if (history.state?.workspaceDepth > 0) history.back(); else location.replace('#monitor');
+  }
+});

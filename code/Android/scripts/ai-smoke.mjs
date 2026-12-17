@@ -51,6 +51,8 @@ try {
   await evaluate(`localStorage.setItem('smart-traffic.backend',${JSON.stringify(`http://127.0.0.1:${port}`)})`);
   await command('Page.reload',{});await wait(`!!document.querySelector('#auth-form')`);
   await evaluate(`document.querySelector('#email').value=${JSON.stringify(details.email)};document.querySelector('#password').value=${JSON.stringify(details.password)};document.querySelector('#auth-form').requestSubmit()`);
+  await wait(`document.querySelector('[data-workspace=ai-workspace]')`);
+  await evaluate(`document.querySelector('[data-workspace=ai-workspace]').click()`);
   await wait(`document.querySelector('#demo-server-video')?.options.length===2`);
   assert.equal(await evaluate(`document.querySelectorAll('#ai-workspace input[type=file]').length`),0);
   assert.equal(await evaluate(`document.querySelector('#demo-video-source').options.length`),1);
