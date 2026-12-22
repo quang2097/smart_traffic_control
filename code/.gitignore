@@ -1,14 +1,95 @@
-**/node_modules/
-**/dist/
-Desktop/release/
-Desktop/ui/
-.tools/
-.cache/
-Android/.gradle/
-Android/android/.gradle/
-Android/android/local.properties
-Android/android/**/build/
-Android/android/app/src/main/assets/public/
-Android/android/app/src/main/assets/capacitor.config.json
-Android/android/app/src/main/assets/capacitor.plugins.json
+# Dependencies, generated bundles and local toolchains
+node_modules/
+dist/
+build/
+.build/
+.vite/
+*.tsbuildinfo
+/.tools/
+/.cache/
+
+# Python environments, bytecode and development caches
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Tests, coverage and runtime diagnostics
+coverage/
+htmlcov/
+.nyc_output/
+.eslintcache
+.stylelintcache
+.coverage
+.coverage.*
+playwright-report/
+test-results/
 *.log
+*.stackdump
+
+# Machine-specific settings and credentials; keep shareable examples
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+/Android/key.properties
+/Android/android/key.properties
+/Android/android/keystore.properties
+/Web/backend/cameras.local.json
+
+# Desktop packaging and copied frontend
+/Desktop/release/
+/Desktop/ui/
+
+# Android SDK/Gradle output and Capacitor copies
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+*.hprof
+*.apk
+*.aab
+*.ap_
+/Android/android/local.properties
+/Android/android/app/src/main/assets/public/
+/Android/android/app/src/main/assets/capacitor.config.json
+/Android/android/app/src/main/assets/capacitor.plugins.json
+
+# PlatformIO build/dependency caches (keep firmware source and Wokwi configs)
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Native CMake configuration and compiler output
+CMakeFiles/
+.vs/
+ipch/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+*.o
+*.obj
+*.pdb
+*.ilk
+*.idb
+
+# Generated simulation policy fixtures
+/Simulation/.runtime/
+
+# Editor temporary files and OS metadata
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini

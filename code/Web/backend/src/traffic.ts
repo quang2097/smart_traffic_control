@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pool } from './db.js';
 import { digest } from './security.js';
 import { signalState, validPlan } from './signals.js';
+import { forgetMirror } from './simulation-mirror.js';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export function trafficRouter(sessionToken: (req: Request) => string) {
@@ -55,6 +56,28 @@ export function trafficRouter(sessionToken: (req: Request) => string) {
       await client.query("INSERT INTO signal_changes(id,intersection_id,actor_id,action,configuration) VALUES($1,$2,$3,'configured',$4)", [randomUUID(), req.params.id, res.locals.actor.id, JSON.stringify(rows[0])]);
       await client.query('COMMIT');
       res.json({ intersection: rows[0] });
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  });
+  router.post('/intersections/:id/delete', async (req, res) => {
+    if (!uuid.test(String(req.params.id)) || !Number.isInteger(req.body?.version) || req.body.version < 1) {
+      res.status(400).json({ message: 'Mã hoặc phiên bản nút giao không hợp lệ. Tải lại danh sách trước khi xóa.' }); return;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = (await client.query('SELECT version FROM intersections WHERE id=$1 FOR UPDATE', [req.params.id])).rows[0];
+      if (!current || current.version !== req.body.version) {
+        await client.query('ROLLBACK');
+        res.status(current ? 409 : 404).json({ message: current ? 'Nút giao đã thay đổi. Tải lại và kiểm tra trước khi xóa.' : 'Nút giao không còn tồn tại.' }); return;
+      }
+      const devices = (await client.query('SELECT id FROM embedded_devices WHERE intersection_id=$1 FOR UPDATE', [req.params.id])).rows;
+      // Foreign keys remove the associated device, its link/commands and history.
+      await client.query('DELETE FROM intersections WHERE id=$1', [req.params.id]);
+      await client.query('COMMIT');
+      // Also revoke cached credentials and live output after the SQL deletion.
+      devices.forEach(device => forgetMirror(device.id));
+      res.json({ deleted: true, id: req.params.id });
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   });

@@ -1,0 +1,3 @@
+[submodule "submodule/Traffic_Simulation"]
+	path = submodule/Traffic_Simulation
+	url = https://github.com/quang2097/Traffic_Simulation.git

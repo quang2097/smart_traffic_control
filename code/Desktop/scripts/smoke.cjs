@@ -44,7 +44,7 @@ app.on('browser-window-created', (_event, window) => {
       const loaded = new Promise(resolve => window.webContents.once('did-finish-load', resolve));
       window.reload();
       await loaded;
-      const waitFor = expression => window.webContents.executeJavaScript(`new Promise((resolve, reject) => { const end = Date.now() + 10000; const check = () => { if (${expression}) resolve(true); else if(Date.now()>end) reject(new Error('UI condition timed out')); else setTimeout(check, 50); }; check(); })`);
+      const waitFor = expression => window.webContents.executeJavaScript(`new Promise((resolve, reject) => { const end = Date.now() + 10000; const check = () => { if (${expression}) resolve(true); else if(Date.now()>end) reject(new Error('UI condition timed out: ' + ${JSON.stringify(expression)})); else setTimeout(check, 50); }; check(); })`);
       await waitFor(`document.querySelector('#auth-form')`);
       await window.webContents.executeJavaScript(`document.querySelector('#forgot').click(); Array.from(document.querySelectorAll('button')).find(button => button.textContent==='Gửi yêu cầu cho quản trị viên').click();`);
       await waitFor(`document.querySelector('#recovery-dialog form')`);
@@ -65,8 +65,14 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`document.querySelector('#forgot')`);
       console.log('PASS UC03 UI: forgot-password email flow, confirmation validation and reset');
       await window.webContents.executeJavaScript(`document.querySelector('#email').value='fixture@example.com'; document.querySelector('#password').value='fixture-password'; document.querySelector('#auth-form').requestSubmit();`);
+      await waitFor(`document.querySelector('[data-workspace=traffic-dashboard]')`);
+      await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);
       await waitFor(`document.querySelector('.signal-color.green')`);
       console.log('PASS UC01 UI: admin login reaches authenticated dashboard');
+      await window.webContents.executeJavaScript(`document.querySelector('[data-route=administration]').click();document.querySelector('#create-user').click()`);
+      assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('.app-shell') && !document.querySelector('#admin-workspace').hidden && !!document.querySelector('#auth-form')`), true, 'Account creation stays inside administration');
+      await window.webContents.executeJavaScript(`document.querySelector('#back').click()`);
+      assert.equal(await window.webContents.executeJavaScript(`location.hash`), '#administration', 'Cancel returns to account administration');
       for (const role of ['admin', 'user']) {
         await window.webContents.executeJavaScript(`document.querySelector('#create-user').click(); for(const [key,value] of Object.entries({name:'New fixture account',email:'new-${role}@example.com',role:'${role}',password:'New fixture password!',confirm:'Wrong fixture password!'})) document.querySelector('#auth-form').elements.namedItem(key).value=value; document.querySelector('#auth-form').requestSubmit()`);
         await waitFor(`document.querySelector('#feedback.error')?.textContent.includes('không khớp')`);
@@ -90,6 +96,8 @@ app.on('browser-window-created', (_event, window) => {
       await waitFor(`document.querySelector('#forgot')`);
       console.log('PASS UC02 UI: password change requires email verification and returns to login');
       await window.webContents.executeJavaScript(`document.querySelector('#email').value='fixture@example.com'; document.querySelector('#password').value='fixture-password'; document.querySelector('#auth-form').requestSubmit()`);
+      await waitFor(`document.querySelector('[data-workspace=traffic-dashboard]')`);
+      await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);
       await waitFor(`document.querySelector('.signal-color.green')`);
       const screenDir = path.resolve(__dirname, '../release/screenshots');
       mkdirSync(screenDir, { recursive: true });
@@ -97,20 +105,33 @@ app.on('browser-window-created', (_event, window) => {
       window.setSize(390, 844);
       await new Promise(resolve => setTimeout(resolve, 300));
       writeFileSync(path.join(screenDir, 'mobile-layout.png'), (await window.webContents.capturePage()).toPNG());
-      // Polls must preserve unsaved timing edits.
+      // Polls must preserve unsaved timing edits on the management page.
+      await window.webContents.executeJavaScript(`document.querySelector('[data-route=intersections]').click()`);
+      await waitFor(`document.querySelector('[data-configure]')`);
       await window.webContents.executeJavaScript(`document.querySelector('[name=north_south_green]').value='45'`);
       await new Promise(resolve => setTimeout(resolve, 2300));
       assert.equal(await window.webContents.executeJavaScript(`document.querySelector('[name=north_south_green]').value`), '45');
+      await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=device-workspace]').click()`);
+      await waitFor(`document.querySelector('[name=redAxis]')`);
+      await window.webContents.executeJavaScript(`(() => { const field=document.querySelector('[name=redAxis]'); field.value='east_west'; field.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+      await new Promise(resolve => setTimeout(resolve, 2300));
+      assert.equal(await window.webContents.executeJavaScript(`document.querySelector('[name=redAxis]').value`), 'east_west', 'ESP32 polling preserves the selected queue direction after focus leaves the select');
       unavailable = true;
+      await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);
       await waitFor(`document.querySelector('[data-signal]').textContent === 'Không có dữ liệu'`);
-      assert.equal(await window.webContents.executeJavaScript(`document.querySelectorAll('.signal-color.green, .signal-color.red').length`), 0);
+      assert.equal(await window.webContents.executeJavaScript(`document.querySelectorAll('#traffic-dashboard .signal-color.green, #traffic-dashboard .signal-color.red').length`), 0);
+      await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=device-workspace]').click()`);
+      await waitFor(`document.querySelector('[data-telemetry]').textContent.includes('mất kết nối')`);
       unavailable = false;
       await window.webContents.executeJavaScript(`document.querySelector('#logout').click()`);
       await waitFor(`document.querySelector('#forgot')`);
       activeUser = { ...user, role: 'user' };
       await window.webContents.executeJavaScript(`document.querySelector('#email').value='fixture@example.com'; document.querySelector('#password').value='fixture-password'; document.querySelector('#auth-form').requestSubmit()`);
+      await waitFor(`document.querySelector('[data-workspace=traffic-dashboard]')`);
+      assert.equal(await window.webContents.executeJavaScript(`document.querySelector('#system-overview').hidden`), false, 'Ordinary users open on the system overview');
+      await window.webContents.executeJavaScript(`document.querySelector('[data-workspace=traffic-dashboard]').click()`);
       await waitFor(`document.querySelector('.signal-color.green')`);
-      assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('#create-user') || !!document.querySelector('[data-configure]') || Array.from(document.querySelectorAll('button')).some(button=>button.textContent==='Xử lý yêu cầu đổi mật khẩu')`), false);
+      assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('#create-user') || !!document.querySelector('[data-configure]') || !!document.querySelector('[data-delete-intersection]') || !!document.querySelector('[data-route=intersections]') || !!document.querySelector('[data-route=devices]') || Array.from(document.querySelectorAll('button')).some(button=>button.textContent==='Xử lý yêu cầu đổi mật khẩu')`), false);
       console.log('PASS UC01/UC04/UC07 UI: ordinary user sees monitoring and no admin controls');
       console.log('PASS: seven use-case UI flows, native cookies, endpoint restrictions, unsaved edits and stale signals; screenshots saved');
       clearTimeout(deadline); server.close(); app.exit(0);
@@ -141,6 +162,7 @@ server = createServer((req, res) => {
   }
   else if (req.url === '/api/auth/me') { res.statusCode = req.headers.cookie?.includes('traffic_session=fixture') ? 200 : 401; res.end(JSON.stringify({user:activeUser})); }
   else if (req.url === '/api/traffic/intersections') res.end(JSON.stringify({ intersections: [intersection], serverTime: new Date().toISOString(), simulation: true }));
+  else if (req.url === '/api/embedded/devices') res.end(JSON.stringify({devices:[{id:'abcd-5678',name:'Fixture ESP32',intersection_name:intersection.name,enabled:true,commands:[],online:true,last_seen:new Date().toISOString(),reported:{phase:'waiting',remainingMs:0,activeId:null},nextRedAxis:'north_south'}]}));
   else res.end('{"status":"ok"}');
 });
 server.listen(0, '127.0.0.1', () => require('../src/main.cjs'));

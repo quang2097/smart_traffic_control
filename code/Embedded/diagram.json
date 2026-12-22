@@ -1,0 +1,513 @@
+{
+  "version": 1,
+  "author": "Smart Traffic",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 30,
+      "left": 30,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-text",
+      "id": "labelNS",
+      "top": -30,
+      "left": 310,
+      "attrs": {
+        "text": "GROUP 1 / NORTH-SOUTH"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "NS_red",
+      "top": 20,
+      "left": 320,
+      "attrs": {
+        "color": "red",
+        "label": "NS red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_NS_red",
+      "top": 43,
+      "left": 230,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "NS_yellow",
+      "top": 120,
+      "left": 320,
+      "attrs": {
+        "color": "yellow",
+        "label": "NS yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_NS_yellow",
+      "top": 143,
+      "left": 230,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "NS_green",
+      "top": 220,
+      "left": 320,
+      "attrs": {
+        "color": "green",
+        "label": "NS green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_NS_green",
+      "top": 243,
+      "left": 230,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "labelEW",
+      "top": -30,
+      "left": 530,
+      "attrs": {
+        "text": "GROUP 2 / EAST-WEST"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "EW_red",
+      "top": 20,
+      "left": 540,
+      "attrs": {
+        "color": "red",
+        "label": "EW red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_EW_red",
+      "top": 43,
+      "left": 450,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "EW_yellow",
+      "top": 120,
+      "left": 540,
+      "attrs": {
+        "color": "yellow",
+        "label": "EW yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_EW_yellow",
+      "top": 143,
+      "left": 450,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "EW_green",
+      "top": 220,
+      "left": 540,
+      "attrs": {
+        "color": "green",
+        "label": "EW green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_EW_green",
+      "top": 243,
+      "left": 450,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "labelG3",
+      "top": -30,
+      "left": 760,
+      "attrs": {
+        "text": "NATIVE GROUP 3"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G3_red",
+      "top": 20,
+      "left": 760,
+      "attrs": {
+        "color": "red",
+        "label": "G3 red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G3_red",
+      "top": 43,
+      "left": 670,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G3_yellow",
+      "top": 120,
+      "left": 760,
+      "attrs": {
+        "color": "yellow",
+        "label": "G3 yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G3_yellow",
+      "top": 143,
+      "left": 670,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G3_green",
+      "top": 220,
+      "left": 760,
+      "attrs": {
+        "color": "green",
+        "label": "G3 green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G3_green",
+      "top": 243,
+      "left": 670,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "labelG4",
+      "top": -30,
+      "left": 980,
+      "attrs": {
+        "text": "NATIVE GROUP 4"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G4_red",
+      "top": 20,
+      "left": 980,
+      "attrs": {
+        "color": "red",
+        "label": "G4 red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G4_red",
+      "top": 43,
+      "left": 890,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G4_yellow",
+      "top": 120,
+      "left": 980,
+      "attrs": {
+        "color": "yellow",
+        "label": "G4 yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G4_yellow",
+      "top": 143,
+      "left": 890,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "G4_green",
+      "top": 220,
+      "left": 980,
+      "attrs": {
+        "color": "green",
+        "label": "G4 green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "R_G4_green",
+      "top": 243,
+      "left": 890,
+      "attrs": {
+        "value": "330"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:25",
+      "R_NS_red:1",
+      "red",
+      []
+    ],
+    [
+      "R_NS_red:2",
+      "NS_red:A",
+      "red",
+      []
+    ],
+    [
+      "NS_red:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:26",
+      "R_NS_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "R_NS_yellow:2",
+      "NS_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "NS_yellow:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:27",
+      "R_NS_green:1",
+      "green",
+      []
+    ],
+    [
+      "R_NS_green:2",
+      "NS_green:A",
+      "green",
+      []
+    ],
+    [
+      "NS_green:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:18",
+      "R_EW_red:1",
+      "red",
+      []
+    ],
+    [
+      "R_EW_red:2",
+      "EW_red:A",
+      "red",
+      []
+    ],
+    [
+      "EW_red:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:19",
+      "R_EW_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "R_EW_yellow:2",
+      "EW_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "EW_yellow:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:21",
+      "R_EW_green:1",
+      "green",
+      []
+    ],
+    [
+      "R_EW_green:2",
+      "EW_green:A",
+      "green",
+      []
+    ],
+    [
+      "EW_green:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:22",
+      "R_G3_red:1",
+      "red",
+      []
+    ],
+    [
+      "R_G3_red:2",
+      "G3_red:A",
+      "red",
+      []
+    ],
+    [
+      "G3_red:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:23",
+      "R_G3_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "R_G3_yellow:2",
+      "G3_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "G3_yellow:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:13",
+      "R_G3_green:1",
+      "green",
+      []
+    ],
+    [
+      "R_G3_green:2",
+      "G3_green:A",
+      "green",
+      []
+    ],
+    [
+      "G3_green:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:14",
+      "R_G4_red:1",
+      "red",
+      []
+    ],
+    [
+      "R_G4_red:2",
+      "G4_red:A",
+      "red",
+      []
+    ],
+    [
+      "G4_red:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:32",
+      "R_G4_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "R_G4_yellow:2",
+      "G4_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "G4_yellow:C",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "esp:33",
+      "R_G4_green:1",
+      "green",
+      []
+    ],
+    [
+      "R_G4_green:2",
+      "G4_green:A",
+      "green",
+      []
+    ],
+    [
+      "G4_green:C",
+      "esp:GND.1",
+      "black",
+      []
+    ]
+  ],
+  "serialMonitor": {
+    "display": "always",
+    "newline": "lf",
+    "convertEol": true
+  }
+}

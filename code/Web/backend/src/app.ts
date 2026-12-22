@@ -1,9 +1,13 @@
+import { embeddedRouter } from "./embedded.js";
+import { simulationRouter, simulationHealth } from './simulation.js';
+import { demoRouter } from "./demo.js";
 import express, {
   type Request,
   type Response,
   type NextFunction,
 } from "express";
 import { randomInt, randomUUID } from "node:crypto";
+import { fileURLToPath } from 'node:url';
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -12,6 +16,7 @@ import { pool } from "./db.js";
 import { trafficRouter } from "./traffic.js";
 import { allowedOrigins } from "./origins.js";
 import { recoveryRouter } from "./recovery.js";
+import { cameraRouter } from './cameras.js';
 import {
   digest,
   hashPassword,
@@ -23,7 +28,8 @@ import {
 
 const production = process.env.NODE_ENV === "production";
 const appUrl = new URL(process.env.APP_URL || "http://localhost:5173");
-const origins = allowedOrigins(appUrl, production);
+const developmentAppUrl = !production && process.env.DEV_APP_URL ? new URL(process.env.DEV_APP_URL) : undefined;
+const origins = allowedOrigins(appUrl, production, developmentAppUrl);
 if (
   production &&
   (appUrl.protocol !== "https:" ||
@@ -63,9 +69,9 @@ export const app = express();
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({ origin: [...origins], credentials: true }));
-app.use(express.json({ limit: "8kb" }));
+
 // The Vite frontend owns the login page during local development.
-if (!production) {
+if (!production && process.env.SERVE_FRONTEND !== 'true') {
   app.get("/", (_req, res) => {
     res.redirect(302, appUrl.origin);
   });
@@ -85,6 +91,9 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
+app.use("/api/demo", demoRouter(sessionToken));
+app.use('/api/simulation', simulationRouter(sessionToken));
+app.use(express.json({ limit: "8kb" }));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -458,11 +467,22 @@ app.post("/api/auth/reset-password", limiter, async (req, res) => {
 });
 app.use('/api/auth', recoveryRouter(sessionToken));
 app.use("/api/traffic", trafficRouter(sessionToken));
+app.use("/api/embedded", embeddedRouter(sessionToken));
+app.use('/api/cameras', cameraRouter(sessionToken));
 app.get("/api/health", async (_req, res) => {
   await pool.query("SELECT 1");
-  res.json({ status: "ok" });
+  res.json({ status: "ok", components: { database: {status:'ready'}, simulation: await simulationHealth() } });
 });
+app.use('/api', (_req, res) => {
+  res.status(404).json({ message: 'Không tìm thấy chức năng được yêu cầu.' });
+});
+if (process.env.SERVE_FRONTEND === 'true') {
+  const frontend = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+  app.use(express.static(frontend, { index: 'index.html' }));
+  for (const path of ['/reset-password', '/change-password']) app.get(path, (_req, res) => { res.sendFile('index.html', { root: frontend }); });
+}
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if ((error as { type?: string })?.type === "entity.too.large") { res.status(413).json({ message: "Tệp hoặc khung hình vượt quá dung lượng cho phép." }); return; }
   if (error instanceof SyntaxError) {
     res.status(400).json({ message: "Dữ liệu không hợp lệ." });
     return;
