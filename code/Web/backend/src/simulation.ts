@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const {
   SimulationRuntime,
 } = require("../../../Simulation/runtime/runtime.cjs");
+const { loadExample } = require("../../../Simulation/runtime/demo-scenario.cjs");
 export const runtime = new SimulationRuntime({
   limit: 50,
   perOwnerLimit: 50,
@@ -65,6 +66,21 @@ export function simulationRouter(sessionToken: (req: Request) => string) {
     }
     res.locals.simulationOwner = rows[0].id;
     next();
+  });
+  router.get('/example', async (_req, res) => {
+    try { res.json(await loadExample()); }
+    catch (error) { res.status(503).json({ message: (error as Error).message }); }
+  });
+  router.post('/example-check', express.json({ limit: '2kb' }), async (_req, res) => {
+    let id: string | undefined;
+    try {
+      const example = await loadExample();
+      const run = await runtime.call(res.locals.simulationOwner, 'create', example.input);
+      id = run.id;
+      const next = await runtime.call(res.locals.simulationOwner, 'advance', { id, seconds: 0.1 });
+      res.json({ ready: true, policyInference: Boolean(next.policy && next.latestDecision), scenario: example.scenario });
+    } catch (error) { res.status(503).json({ message: (error as Error).message }); }
+    finally { if (id) await runtime.call(res.locals.simulationOwner, 'release', { id }).catch(() => {}); }
   });
   for (const operation of [
     "health",

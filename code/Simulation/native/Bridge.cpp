@@ -4,6 +4,17 @@
 #include TRAINING_RUNNER
 #undef main
 
+void writeRewardProfile(const Config& config) {
+    const auto profile=config.rewardProfile;
+    std::cout<<"{\"reward_version\":\""<<rewardProfileName(profile)<<'"';
+    if(profile==RewardProfile::SumMaxWaitV3 || profile==RewardProfile::MeanMaxWaitV2) {
+        std::cout<<",\"max_wait_scale_s\":"<<adaptiveWaitScaleSeconds;
+        if(profile==RewardProfile::MeanMaxWaitV2)std::cout<<",\"mean_wait_scale_s\":"<<adaptiveWaitScaleSeconds;
+    }
+    if(profile==RewardProfile::MaxWaitV1)std::cout<<",\"max_wait_threshold_s\":"<<maxWaitThresholdSeconds<<",\"max_wait_penalty_weight\":"<<maxWaitPenaltyWeight;
+    std::cout<<",\"switch_penalty\":"<<config.switchPenalty<<'}';
+}
+
 void frame(Environment& env,const std::string& schema) {
     auto& sim=*env.sim;
     auto features=trainingFeatures(env.current);
@@ -19,19 +30,26 @@ void frame(Environment& env,const std::string& schema) {
       <<",\"active\":"<<sim.entities().size()<<",\"completed\":"<<sim.completed()
       <<",\"requested\":"<<env.requestedSpawns<<",\"inserted\":"<<env.insertedSpawns
       <<",\"width\":"<<sim.map().width<<",\"height\":"<<sim.map().height
-      <<",\"scale\":"<<sim.map().metersPerPixel<<",\"observation\":[";
+      <<",\"scale\":"<<sim.map().metersPerPixel
+      <<",\"nativeRewardProfile\":";
+    writeRewardProfile(env.config);
+    std::cout<<",\"stop_statistics\":{\"vehicles\":"<<sim.stopStatistics().vehicles
+      <<",\"totalSeconds\":"<<sim.stopStatistics().totalSeconds
+      <<",\"meanSeconds\":"<<sim.stopStatistics().meanSeconds
+      <<",\"maxSeconds\":"<<sim.stopStatistics().maxSeconds<<'}'
+      <<",\"waiting_vehicles\":"<<std::count_if(sim.entities().begin(),sim.entities().end(),[](const auto& v){return v.speed<0.1;})
+      <<",\"observation\":[";
     for(std::size_t i=0;i<features.size();++i){if(i)std::cout<<',';std::cout<<features[i];}
     std::cout<<"],\"policyObservation\":[";
     for(std::size_t i=0;i<policyFeatures.size();++i){if(i)std::cout<<',';std::cout<<policyFeatures[i];}
     std::cout<<"],\"decisionReady\":"<<(env.current.decisionReady?"true":"false")<<",\"selectingGreen\":"<<(env.current.selectingGreen?"true":"false")<<",\"cameraLayout\":[";
     for(std::size_t i=0;i<env.regions.size();++i){if(i)std::cout<<',';std::cout<<'['<<env.regions[i].lightId<<','<<env.regions[i].group<<']';}
-    std::cout<<"],\"cameraQueueAgeRule\":\"continuous_nonempty_v1\",\"cameras\":[";
+    std::cout<<"],\"cameraQueueAgeRule\":\"class_age_v1\",\"cameras\":[";
     for(std::size_t i=0;i<env.regions.size();++i) {
         if(i)std::cout<<',';
         const auto& region=env.regions[i];const auto& q=env.current.lights.at(region.lightId);
         std::cout<<"{\"signalId\":"<<region.lightId<<",\"group\":"<<region.group<<",\"queueCode\":"<<q.category
-          <<",\"queueAge\":"<<q.queueAge<<",\"queueStartedAt\":";
-        if(q.category>0)std::cout<<q.queueChanged;else std::cout<<"null";
+          <<",\"queueAge\":"<<q.queueAge<<",\"queueChangedAt\":"<<q.queueChanged;
         std::cout<<'}';
     }
     std::cout<<"],\"vehicles\":[";

@@ -1,43 +1,55 @@
-import { enhanceFilePickers } from "./file-picker";
+import { enhanceFilePickers } from './file-picker';
 import { mountAiDemo } from './ai-demo';
 import { mountDashboard } from './traffic';
 import { mountCameraViewer } from './cameras';
 import { mountSimulation } from './simulation';
 import { mountEmbedded } from './embedded';
+import { mountOverview } from './overview';
+import { allowedDestinations, navigationGroups, resolveDestination } from './navigation';
 import { request, backendAddress, nativeClient } from './connection';
 
 type User = { id: string; name: string; email: string; role: 'admin' | 'user' };
 type Api = (path: string, body?: unknown) => Promise<any>;
-const destinations = [
-  ['monitor', 'traffic-dashboard', 'Giám sát', 'M4 13h4l3-8 4 14 3-6h2'],
-  ['cameras', 'camera-observation', 'Camera', 'M15 8l5-3v14l-5-3M4 7h11v10H4z'],
-  ['ai', 'ai-workspace', 'Video & AI', 'M5 4h14v16H5zM10 9l5 3-5 3z'],
-  ['simulation', 'traffic-simulation', 'Mô phỏng', 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15'],
-  ['devices', 'device-workspace', 'Thiết bị', 'M7 7h10v10H7zM9 2v5M15 2v5M9 17v5M15 17v5M2 9h5M2 15h5M17 9h5M17 15h5'],
-  ['administration', 'admin-workspace', 'Quản trị', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-3a6 6 0 0 1 12 0v3M17 8h5M17 13h5M18 18h4'],
-] as const;
 const svg = (path: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+
+function settingsMarkup(user: User) {
+  return `<div class="settings-grid">
+    <article class="surface-card settings-card"><h2>Tài khoản của tôi</h2><dl class="account-details"><dt>Họ và tên</dt><dd id="account-name"></dd><dt>Email</dt><dd id="account-email"></dd><dt>Vai trò</dt><dd>${user.role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</dd><dt>Mã tài khoản</dt><dd id="account-id"></dd></dl><div class="settings-actions"><button type="button" id="copy-account">Sao chép mã tài khoản</button><button type="button" id="change-password">Đổi mật khẩu</button></div><p id="profile-feedback" role="status"></p></article>
+    <article class="surface-card settings-card"><h2>Tùy chọn ứng dụng</h2><label for="appearance">Giao diện</label><select id="appearance"><option value="system">Theo hệ thống</option><option value="light">Sáng</option><option value="dark">Tối</option></select><label for="preferred-workspace">Trang mở sau khi đăng nhập</label><select id="preferred-workspace"><option value="">Tổng quan (mặc định)</option>${allowedDestinations(user.role).map(({ route, label }) => `<option value="${route}">${label}</option>`).join('')}</select><h3>Kết nối máy chủ</h3><p id="settings-server" class="muted"></p><button type="button" id="connection-settings">Kiểm tra & cấu hình kết nối</button><button type="button" id="reveal-export" hidden>Mở thư mục tệp vừa xuất</button></article>
+  </div>`;
+}
+
 export function shellMarkup(user: User) {
-  const allowed = destinations.filter(([route]) => user.role === 'admin' || ['monitor', 'cameras', 'ai'].includes(route));
-  return `<a class="skip-link" href="#workspace-title">Bỏ qua đến nội dung</a><div class="app-shell"><header class="app-bar"><a class="app-brand" href="#monitor">${svg('M8 2h8v18H8zM12 20v3M11 6h2M11 11h2M11 16h2')}<span>smart<strong>traffic</strong></span></a><span id="service-health" class="status-pill" title="Trạng thái API, độc lập với phiên đăng nhập">Chưa kiểm tra máy chủ</span><details class="profile-menu"><summary>Tài khoản</summary><div class="profile-content"><strong id="account-name"></strong><p id="account-email"></p><p id="account-id"></p><span class="role">${user.role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</span><button type="button" id="copy-account">Sao chép mã tài khoản</button><button type="button" id="change-password">Đổi mật khẩu</button><button type="button" id="connection-settings">Máy chủ & kết nối</button><label>Giao diện<select id="appearance"><option value="system">Theo hệ thống</option><option value="light">Sáng</option><option value="dark">Tối</option></select></label><label>Mở sau khi đăng nhập<select id="preferred-workspace"><option value="">Giám sát (mặc định)</option>${allowed.map(([route,, label]) => `<option value="${route}">${label}</option>`).join('')}</select></label><button type="button" id="reveal-export" hidden>Mở thư mục tệp vừa xuất</button><button type="button" id="logout" class="danger">Đăng xuất</button><p id="profile-feedback" role="status"></p></div></details></header><nav class="workspace-nav" aria-label="Không gian làm việc">${allowed.map(([route, id, label, path]) => `<button type="button" data-route="${route}" data-workspace="${id}">${svg(path)}<span>${label}</span></button>`).join('')}<button type="button" id="more-workspaces" aria-expanded="false">${svg('M4 12h1M11 12h1M18 12h1')}<span>Thêm</span></button></nav><main class="workspace-content"><div class="workspace-heading"><div><span class="section-tag">KHÔNG GIAN LÀM VIỆC</span><h1 id="workspace-title" tabindex="-1">Giám sát</h1></div><span class="session-state">Đã đăng nhập</span></div><div id="feedback" role="status" aria-live="polite" tabindex="-1" hidden></div>${allowed.map(([, id, label]) => `<section id="${id}" aria-label="${label}" hidden></section>`).join('')}<footer><span>© ${new Date().getFullYear()} Smart Traffic</span><span>Truy cập theo quyền tài khoản</span></footer></main></div>`;
+  const allowed = allowedDestinations(user.role);
+  return `<a class="skip-link" href="#workspace-title">Bỏ qua đến nội dung</a><div class="app-shell">
+    <header class="app-bar"><button type="button" id="navigation-toggle" aria-label="Mở menu điều hướng" aria-controls="workspace-navigation" aria-expanded="false">${svg('M4 6h16M4 12h16M4 18h16')}</button><a class="app-brand" href="#overview">${svg('M8 2h8v18H8zM12 20v3M11 6h2M11 11h2M11 16h2')}<span>smart<strong>traffic</strong></span></a><span id="service-health" class="status-pill" title="Trạng thái API, độc lập với phiên đăng nhập">Chưa kiểm tra máy chủ</span><details class="profile-menu"><summary><span data-user-name>Tài khoản</span></summary><div class="profile-content"><span class="role">${user.role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</span><a class="profile-settings" href="#settings">Tài khoản & cài đặt</a><button type="button" id="logout" class="danger">Đăng xuất</button></div></details></header>
+    <button type="button" id="navigation-backdrop" aria-label="Đóng menu điều hướng" hidden></button>
+    <nav id="workspace-navigation" class="workspace-nav" aria-label="Điều hướng chính"><div class="navigation-heading"><strong>Điều hướng</strong><button type="button" id="close-navigation" aria-label="Đóng menu">${svg('M6 6l12 12M18 6 6 18')}</button></div>${navigationGroups.map(group => {
+      const items = allowed.filter(destination => destination.group === group.id);
+      return items.length ? `<div class="nav-group"><p class="nav-group-label">${group.label}</p>${items.map(({ route, id, label, icon }) => `<button type="button" data-route="${route}" data-workspace="${id}">${svg(icon)}<span>${label}</span>${route === 'administration' ? '<small id="recovery-count" class="nav-count" aria-label="Yêu cầu chờ xử lý" hidden></small>' : ''}</button>`).join('')}</div>` : '';
+    }).join('')}<div class="navigation-foot">Smart Traffic<span>Quản lý & giám sát giao thông</span></div></nav>
+    <main class="workspace-content"><div class="workspace-heading"><div><span id="workspace-group" class="section-tag">VẬN HÀNH</span><h1 id="workspace-title" tabindex="-1">Tổng quan</h1><p id="workspace-description"></p></div></div><div id="feedback" role="status" aria-live="polite" tabindex="-1" hidden></div>${allowed.map(({ id, label }) => `<section id="${id}" aria-label="${label}" hidden>${id === 'settings-workspace' ? settingsMarkup(user) : id === 'admin-workspace' ? '<div class="admin-grid"><article class="surface-card"><h2>Cấp tài khoản</h2><p>Tạo tài khoản người dùng hoặc quản trị viên và cấp thông tin đăng nhập.</p><button class="primary" type="button" id="create-user">Tạo tài khoản</button></article><article class="surface-card account"><h2>Khôi phục quyền truy cập</h2><p>Xem yêu cầu hỗ trợ, xác minh danh tính và xử lý việc đổi mật khẩu.</p><p id="recovery-summary" class="muted">Đang kiểm tra yêu cầu…</p></article></div>' : ''}</section>`).join('')}<footer><span>© ${new Date().getFullYear()} Smart Traffic</span><span>Truy cập theo quyền tài khoản</span></footer></main></div>`;
 }
 
 let dispose = () => {};
 export function stopWorkspaces() { dispose(); dispose = () => {}; }
 export function mountWorkspaces(root: HTMLElement, user: User, api: Api) {
   stopWorkspaces();
-  const fieldCleanups: (() => void)[] = [];
+  const cleanups: (() => void)[] = [];
   const mounted = new Set<string>(), scroll = new Map<string, number>();
   let current = '', disposed = false, healthBusy = false;
   const nav = root.querySelector<HTMLElement>('.workspace-nav')!;
   const buttons = [...nav.querySelectorAll<HTMLButtonElement>('[data-route]')];
   root.querySelector('#account-name')!.textContent = user.name;
+  root.querySelector('[data-user-name]')!.textContent = user.name;
   root.querySelector('#account-email')!.textContent = user.email;
-  root.querySelector('#account-id')!.textContent = `Mã tài khoản: ${user.id}`;
+  root.querySelector('#account-id')!.textContent = user.id;
   root.querySelector<HTMLButtonElement>('#copy-account')!.onclick = async () => {
     try { await navigator.clipboard.writeText(user.id); root.querySelector('#profile-feedback')!.textContent = 'Đã sao chép mã tài khoản.'; }
     catch { root.querySelector('#profile-feedback')!.textContent = 'Chọn mã tài khoản bên trên để sao chép.'; }
   };
+  const server = root.querySelector('#settings-server')!;
+  server.textContent = nativeClient ? backendAddress() : `Ứng dụng web dùng máy chủ cùng địa chỉ: ${location.origin}`;
   root.querySelector<HTMLButtonElement>('#connection-settings')!.onclick = () => {
     const panel = document.querySelector<HTMLDetailsElement>('.connection-panel');
     if (panel) { panel.open = true; panel.querySelector<HTMLInputElement>('input')?.focus(); }
@@ -50,15 +62,37 @@ export function mountWorkspaces(root: HTMLElement, user: User, api: Api) {
   const preference = root.querySelector<HTMLSelectElement>('#preferred-workspace')!;
   preference.value = localStorage.getItem('smart-traffic.workspace') || '';
   preference.onchange = () => localStorage.setItem('smart-traffic.workspace', preference.value);
-  root.querySelector<HTMLButtonElement>('#more-workspaces')!.onclick = event => {
-    if (user.role !== 'admin') { const profile = root.querySelector<HTMLDetailsElement>('.profile-menu')!; profile.open = !profile.open; return; }
-    const expanded = nav.classList.toggle('is-expanded');
-    (event.currentTarget as HTMLElement).setAttribute('aria-expanded', String(expanded));
-  };
+
+  const mobile = matchMedia('(max-width: 900px)');
+  const toggle = root.querySelector<HTMLButtonElement>('#navigation-toggle')!;
+  const backdrop = root.querySelector<HTMLButtonElement>('#navigation-backdrop')!;
+  function setNavigation(open: boolean, restoreFocus = false) {
+    const expanded = open && mobile.matches;
+    nav.classList.toggle('is-expanded', expanded);
+    nav.inert = mobile.matches && !expanded;
+    root.querySelector<HTMLElement>('.workspace-content')!.inert = expanded;
+    root.querySelector<HTMLElement>('.app-bar')!.inert = expanded;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    backdrop.hidden = !expanded;
+    document.body.classList.toggle('navigation-open', expanded);
+    if (expanded) (nav.querySelector<HTMLButtonElement>('[aria-current]') || buttons[0]).focus();
+    else if (restoreFocus && mobile.matches) toggle.focus();
+  }
+  toggle.onclick = () => setNavigation(toggle.getAttribute('aria-expanded') !== 'true');
+  root.querySelector<HTMLButtonElement>('#close-navigation')!.onclick = () => setNavigation(false, true);
+  backdrop.onclick = () => setNavigation(false, true);
+  const resizeNavigation = () => setNavigation(false);
+  mobile.addEventListener('change', resizeNavigation);
+  setNavigation(false);
+
   function select(route: string, focus = false) {
-    const button = buttons.find(item => item.dataset.route === route) || buttons[0];
-    const id = button.dataset.workspace!;
-    if (id === current) return;
+    const destination = resolveDestination(user.role, route);
+    const button = buttons.find(item => item.dataset.route === destination.route)!;
+    const id = destination.id;
+    if (location.hash !== `#${destination.route}`) history.replaceState({ workspaceDepth: history.state?.workspaceDepth || 0 }, '', `#${destination.route}`);
+    setNavigation(false);
+    root.querySelector<HTMLDetailsElement>('.profile-menu')!.open = false;
+    if (id === current) { if (focus) root.querySelector<HTMLElement>('#workspace-title')!.focus(); return; }
     if (current) scroll.set(current, window.scrollY);
     for (const [event, target] of [['demo-pause', 'ai-workspace'], ['camera-pause', 'camera-observation'], ['simulation-pause', 'traffic-simulation']]) {
       if (target !== id) root.querySelector(`#${target}`)?.dispatchEvent(new Event(event));
@@ -69,51 +103,70 @@ export function mountWorkspaces(root: HTMLElement, user: User, api: Api) {
       if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
     }
     current = id;
-    root.querySelector<HTMLDetailsElement>('.profile-menu')!.open = false;
-    const more = root.querySelector('#more-workspaces')!;
-    if (['traffic-simulation','device-workspace','admin-workspace'].includes(id)) more.setAttribute('aria-current','page'); else more.removeAttribute('aria-current');
     if (!mounted.has(id)) {
       const host = root.querySelector<HTMLElement>(`#${id}`)!;
+      if (id === 'system-overview') cleanups.push(mountOverview(host, user.role, api));
       if (id === 'traffic-dashboard') mountDashboard(host, user.role, api);
+      if (id === 'intersection-management') mountDashboard(host, user.role, api, 'management');
       if (id === 'camera-observation') mountCameraViewer(host, api);
       if (id === 'ai-workspace') mountAiDemo(host, user.role);
       if (id === 'traffic-simulation') mountSimulation(host, user.role);
       if (id === 'device-workspace') mountEmbedded(host, api);
-      fieldCleanups.push(enhanceFilePickers(host));
+      cleanups.push(enhanceFilePickers(host));
       mounted.add(id);
     }
-    const title = button.querySelector('span')!.textContent!;
-    root.querySelector('#workspace-title')!.textContent = title;
-    document.title = `${title} · Smart Traffic`;
-    if (location.hash !== `#${button.dataset.route}`) history.replaceState({ workspaceDepth: history.state?.workspaceDepth || 0 }, '', `#${button.dataset.route}`);
-    nav.classList.remove('is-expanded');
-    root.querySelector('#more-workspaces')!.setAttribute('aria-expanded', 'false');
+    root.querySelector('#workspace-title')!.textContent = destination.label;
+    root.querySelector('#workspace-group')!.textContent = navigationGroups.find(group => group.id === destination.group)!.label;
+    root.querySelector('#workspace-description')!.textContent = destination.description;
+    document.title = `${destination.label} · Smart Traffic`;
     if (focus) root.querySelector<HTMLElement>('#workspace-title')!.focus({ preventScroll: true });
     window.scrollTo(0, scroll.get(id) || 0);
   }
-  // The administration content exists before mountRecovery attaches its review action.
   const updateRecoveryCount = (count: number) => {
-    const label = root.querySelector('[data-route=administration] span');
-    if (label) label.textContent = count ? `Quản trị (${count})` : 'Quản trị';
+    const badge = root.querySelector<HTMLElement>('#recovery-count');
+    if (badge) { badge.hidden = count === 0; badge.textContent = String(count); }
+    const summary = root.querySelector('#recovery-summary');
+    if (summary) summary.textContent = count ? `${count} yêu cầu đang chờ xử lý.` : 'Không có yêu cầu chờ xử lý.';
   };
   const recoveryUpdated = (event: Event) => updateRecoveryCount((event as CustomEvent<number>).detail);
   window.addEventListener('traffic-recovery-updated', recoveryUpdated);
-  if (user.role === 'admin') void api('/api/auth/recovery-requests').then(data => { if (!disposed && Array.isArray(data.requests)) updateRecoveryCount(data.requests.filter((row: {status: string}) => row.status === 'pending').length); }).catch(() => {});
-  const admin = root.querySelector('#admin-workspace');
-  if (admin) admin.innerHTML = '<div class="admin-grid"><article class="surface-card account"><h2>Tài khoản & quyền truy cập</h2><p>Phân quyền truy cập và hỗ trợ khôi phục tài khoản.</p><button class="primary" type="button" id="create-user">Tạo tài khoản</button></article></div>';
-  for (const button of buttons) button.onclick = () => { if (location.hash !== `#${button.dataset.route}`) history.pushState({ workspaceDepth: (history.state?.workspaceDepth || 0) + 1 }, '', `#${button.dataset.route}`); select(button.dataset.route!, true); };
+  if (user.role === 'admin') void api('/api/auth/recovery-requests').then(data => { if (!disposed && Array.isArray(data.requests)) updateRecoveryCount(data.requests.filter((row: { status: string }) => row.status === 'pending').length); }).catch(() => { const summary = root.querySelector('#recovery-summary'); if (!disposed && summary) summary.textContent = 'Mở danh sách để tải yêu cầu khôi phục.'; });
+
+  function go(route: string) {
+    const destination = resolveDestination(user.role, route);
+    if (location.hash !== `#${destination.route}`) history.pushState({ workspaceDepth: (history.state?.workspaceDepth || 0) + 1 }, '', `#${destination.route}`);
+    select(destination.route, true);
+  }
+  for (const button of buttons) button.onclick = () => go(button.dataset.route!);
+  const internalLink = (event: MouseEvent) => {
+    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target || link.hasAttribute('download')) return;
+    const route = link.getAttribute('href')!.slice(1);
+    if (route === 'workspace-title') {
+      event.preventDefault(); root.querySelector<HTMLElement>('#workspace-title')!.focus(); return;
+    }
+    if (!allowedDestinations(user.role).some(destination => destination.route === route)) return;
+    event.preventDefault(); go(route);
+  };
+  root.addEventListener('click', internalLink);
   const navigate = () => select(location.hash.slice(1));
   window.addEventListener('hashchange', navigate);
   window.addEventListener('popstate', navigate);
   const keyboard = (event: KeyboardEvent) => {
-    if (event.altKey && /^[1-6]$/.test(event.key) && buttons[Number(event.key) - 1]) { event.preventDefault(); buttons[Number(event.key) - 1].click(); }
+    if (event.altKey && /^[1-9]$/.test(event.key) && buttons[Number(event.key) - 1]) { event.preventDefault(); buttons[Number(event.key) - 1].click(); }
     if (event.key === 'Escape') {
       root.querySelectorAll<HTMLDetailsElement>('.profile-menu[open]').forEach(item => { item.open = false; item.querySelector('summary')?.focus(); });
-      nav.classList.remove('is-expanded'); root.querySelector('#more-workspaces')!.setAttribute('aria-expanded', 'false');
+      if (nav.classList.contains('is-expanded')) setNavigation(false, true);
+    }
+    if (event.key === 'Tab' && nav.classList.contains('is-expanded')) {
+      const items = [...nav.querySelectorAll<HTMLButtonElement>('button')];
+      const first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   };
   window.addEventListener('keydown', keyboard);
-  const outsideProfile = (event: MouseEvent) => { const profile = root.querySelector<HTMLDetailsElement>('.profile-menu'); if (profile?.open && !profile.contains(event.target as Node) && !(event.target as HTMLElement).closest('#more-workspaces')) profile.open = false; };
+  const outsideProfile = (event: MouseEvent) => { const profile = root.querySelector<HTMLDetailsElement>('.profile-menu'); if (profile?.open && !profile.contains(event.target as Node)) profile.open = false; };
   document.addEventListener('click', outsideProfile);
   async function checkHealth() {
     if (document.hidden || healthBusy || disposed) return;
@@ -130,10 +183,18 @@ export function mountWorkspaces(root: HTMLElement, user: User, api: Api) {
       if (!disposed) { const field = root.querySelector<HTMLElement>('#service-health')!; field.textContent = 'Không kết nối máy chủ'; field.dataset.state = 'error'; }
     } finally { healthBusy = false; }
   }
-  select(location.hash.slice(1) || preference.value || 'monitor');
+  select(resolveDestination(user.role, location.hash.slice(1), preference.value).route);
   void checkHealth();
   const timer = setInterval(() => { void checkHealth(); }, 30000);
-  dispose = () => { disposed = true; fieldCleanups.forEach(cleanup => cleanup()); clearInterval(timer); window.removeEventListener('hashchange', navigate); window.removeEventListener('popstate', navigate); window.removeEventListener('keydown', keyboard); document.removeEventListener('click', outsideProfile); window.removeEventListener('traffic-recovery-updated', recoveryUpdated); };
+  dispose = () => {
+    disposed = true; cleanups.forEach(cleanup => cleanup()); clearInterval(timer);
+    document.body.classList.remove('navigation-open');
+    mobile.removeEventListener('change', resizeNavigation);
+    root.removeEventListener('click', internalLink);
+    window.removeEventListener('hashchange', navigate); window.removeEventListener('popstate', navigate);
+    window.removeEventListener('keydown', keyboard); document.removeEventListener('click', outsideProfile);
+    window.removeEventListener('traffic-recovery-updated', recoveryUpdated);
+  };
 }
 
 export function applyAppearance() {

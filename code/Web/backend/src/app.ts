@@ -7,6 +7,7 @@ import express, {
   type NextFunction,
 } from "express";
 import { randomInt, randomUUID } from "node:crypto";
+import { fileURLToPath } from 'node:url';
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -27,7 +28,8 @@ import {
 
 const production = process.env.NODE_ENV === "production";
 const appUrl = new URL(process.env.APP_URL || "http://localhost:5173");
-const origins = allowedOrigins(appUrl, production);
+const developmentAppUrl = !production && process.env.DEV_APP_URL ? new URL(process.env.DEV_APP_URL) : undefined;
+const origins = allowedOrigins(appUrl, production, developmentAppUrl);
 if (
   production &&
   (appUrl.protocol !== "https:" ||
@@ -69,7 +71,7 @@ app.use(helmet());
 app.use(cors({ origin: [...origins], credentials: true }));
 
 // The Vite frontend owns the login page during local development.
-if (!production) {
+if (!production && process.env.SERVE_FRONTEND !== 'true') {
   app.get("/", (_req, res) => {
     res.redirect(302, appUrl.origin);
   });
@@ -474,6 +476,11 @@ app.get("/api/health", async (_req, res) => {
 app.use('/api', (_req, res) => {
   res.status(404).json({ message: 'Không tìm thấy chức năng được yêu cầu.' });
 });
+if (process.env.SERVE_FRONTEND === 'true') {
+  const frontend = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+  app.use(express.static(frontend, { index: 'index.html' }));
+  for (const path of ['/reset-password', '/change-password']) app.get(path, (_req, res) => { res.sendFile('index.html', { root: frontend }); });
+}
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if ((error as { type?: string })?.type === "entity.too.large") { res.status(413).json({ message: "Tệp hoặc khung hình vượt quá dung lượng cho phép." }); return; }
   if (error instanceof SyntaxError) {

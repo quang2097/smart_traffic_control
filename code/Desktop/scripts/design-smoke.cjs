@@ -72,14 +72,25 @@ app.whenReady().then(async () => {
       await capture(`login-${width}`);
     }
     await evaluate(`document.querySelector('#email').value='fixture@example.com';document.querySelector('#password').value='fixture-password';document.querySelector('#auth-form').requestSubmit()`);
-    await wait(`document.querySelector('.signal-color.green')`);
-    assert.equal(await evaluate('location.hash'), '#monitor');
+    await wait(`document.querySelector('#overview-total')?.textContent==='1'`);
+    assert.equal(await evaluate('location.hash'), '#overview');
+    assert.equal(await evaluate(`document.querySelector('[data-route=cameras]')`), null);
+    assert.equal(await evaluate(`document.querySelector('a[href="#cameras"]')`), null);
+    assert.equal(await evaluate(`document.querySelector('#overview-devices').textContent`), '0');
+    assert.equal(await evaluate(`document.querySelectorAll('[data-route][aria-current]').length`), 1);
+    await evaluate(`document.querySelector('[data-route=simulation]').click()`);
+    await wait(`document.querySelector('#sim-example')`);
+    assert.equal(await evaluate(`document.querySelector('#sim-setup').open`), false);
+    assert.equal(await evaluate(`document.querySelector('#sim-preview').hidden`), false);
+    if (web) assert.equal(await evaluate(`document.querySelector('#sim-compute').value`), 'server');
     for (const width of [320, 390, 600, 768, 1024, 1360]) {
       window.setContentSize(width, width === 768 ? 1024 : 844);
       await new Promise(resolve => setTimeout(resolve, 80));
-      for (const route of ['monitor', 'cameras', 'ai', 'simulation', 'devices', 'administration']) {
-        await evaluate(`document.querySelector('[data-route="${route}"]').click()`);
+      for (const route of ['overview', 'monitor', 'intersections', 'devices', 'administration', 'simulation', 'ai', 'settings']) {
+        await evaluate(`if(getComputedStyle(document.querySelector('#navigation-toggle')).display!=='none')document.querySelector('#navigation-toggle').click();document.querySelector('[data-route="${route}"]').click()`);
+        assert.equal(await evaluate(`document.querySelector('#navigation-toggle').getAttribute('aria-expanded')`), 'false');
         await wait(`location.hash==='#${route}'`);
+        if (route === 'devices') await wait(`document.querySelector('#embedded-devices [data-telemetry]')`);
         const result = await evaluate(`({overflow:document.documentElement.scrollWidth>innerWidth,badTargets:[...document.querySelectorAll('button,summary')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.height<43.9}).map(el=>[el.id,el.textContent.trim(),el.getBoundingClientRect().height])})`);
         assert.equal(result.overflow, false, `${route} overflow at ${width}`);
         assert.deepEqual(result.badTargets, [], `${route} small targets at ${width}`);
@@ -89,24 +100,55 @@ app.whenReady().then(async () => {
           await capture('monitor-390');
         }
         if (width === 390 && ['ai','simulation','devices'].includes(route)) await capture(`${route}-390`);
+        if (width === 390 && route === 'simulation') {
+          assert.ok(await evaluate(`document.querySelector('#sim-preview').getBoundingClientRect().bottom < innerHeight`), 'Prepared scenario preview fits in the first viewport with drawer navigation');
+          await evaluate(`document.querySelector('#sim-configuration').hidden=false`);
+          assert.equal(await evaluate(`document.documentElement.scrollWidth>innerWidth`), false, 'Configuration import has no mobile overflow');
+          await capture('simulation-import-390');
+          await evaluate(`document.querySelector('#sim-configuration').hidden=true`);
+        }
+        if (width === 1360 && route === 'simulation') await capture('simulation-1360');
         if (width === 1360 && route === 'monitor') await capture('monitor-1360');
+        if ([390,1360].includes(width) && ['overview','intersections','settings','administration'].includes(route)) await capture(`${route}-${width}`);
+        if (width === 390 && route === 'overview') {
+          await evaluate(`document.querySelector('#navigation-toggle').click()`);
+          assert.equal(await evaluate(`document.querySelector('.workspace-nav').inert`), false);
+          await capture('navigation-390');
+          await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`);
+          assert.equal(await evaluate(`document.activeElement.id`), 'navigation-toggle');
+          await evaluate(`document.querySelector('#navigation-toggle').click()`);
+          assert.equal(await evaluate(`window.dispatchEvent(new Event('traffic-back',{cancelable:true}))`), false, 'Device Back closes the navigation first');
+          assert.equal(await evaluate(`document.querySelector('#navigation-toggle').getAttribute('aria-expanded')`), 'false');
+        }
+        assert.deepEqual(await evaluate(`(()=>{const ids=[...document.querySelectorAll('[id]')].map(el=>el.id);return ids.filter((id,index)=>ids.indexOf(id)!==index)})()`), [], 'No duplicate IDs across mounted pages');
       }
     }
+    await evaluate(`document.querySelector('.skip-link').click()`);
+    assert.equal(await evaluate('location.hash'), '#settings', 'Skip link preserves the current page');
+    assert.equal(await evaluate('document.activeElement.id'), 'workspace-title');
     for (const factor of [2, 4]) {
       window.webContents.setZoomFactor(factor);
       await new Promise(resolve => setTimeout(resolve, 100));
-      for (const route of ['monitor','cameras','ai','simulation','devices','administration']) {
-        await evaluate(`document.querySelector('[data-route="${route}"]').click()`);
+      for (const route of ['overview','monitor','intersections','devices','administration','simulation','ai','settings']) {
+        await evaluate(`if(getComputedStyle(document.querySelector('#navigation-toggle')).display!=='none')document.querySelector('#navigation-toggle').click();document.querySelector('[data-route="${route}"]').click()`);
+        assert.equal(await evaluate(`document.querySelector('#navigation-toggle').getAttribute('aria-expanded')`), 'false');
         assert.equal(await evaluate(`document.documentElement.scrollWidth>innerWidth`), false, `Overflow at ${factor * 100}% zoom in ${route}`);
       }
     }
     window.webContents.setZoomFactor(1);
-    await evaluate(`document.querySelector('[data-route=monitor]').click();document.querySelector('[data-configure]').closest('details').open=true;const field=document.querySelector('[name=north_south_green]');field.value='45';field.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#refresh-traffic').click()`);
+    await evaluate(`document.querySelector('[data-route=intersections]').click();document.querySelector('[data-configure]').closest('details').open=true;const field=document.querySelector('[name=north_south_green]');field.value='45';field.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#management-refresh-traffic').click()`);
     await wait(`document.querySelector('.timing-preview').dataset.dirty==='true'`);
     assert.equal(await evaluate(`document.querySelector('[name=north_south_green]').value`), '45');
-    await evaluate(`document.querySelector('[data-route=cameras]').click();history.back()`);
-    await wait(`location.hash==='#monitor' && !document.querySelector('#traffic-dashboard').hidden`);
+    await evaluate(`document.querySelector('[data-route=settings]').click();history.back()`);
+    await wait(`location.hash==='#intersections' && !document.querySelector('#intersection-management').hidden`);
     assert.equal(await evaluate(`document.querySelector('[name=north_south_green]').value`), '45');
+    assert.equal(await evaluate(`document.querySelector('#traffic-dashboard [data-configure]')`), null, 'Monitoring has no configuration controls');
+    intersection.version++;
+    intersection.north_south_green = 40;
+    await evaluate(`document.querySelector('[data-route=monitor]').click()`);
+    await wait(`document.querySelector('#traffic-dashboard .plan-summary').textContent.includes('40s')`);
+    await evaluate(`document.querySelector('[data-route=intersections]').click()`);
+    assert.equal(await evaluate(`document.querySelector('[name=north_south_green]').value`), '45', 'Monitoring refresh leaves management draft intact');
     await evaluate(`document.querySelector('#appearance').value='dark';document.querySelector('#appearance').dispatchEvent(new Event('change'))`);
     assert.equal(await evaluate(`document.documentElement.dataset.theme`), 'dark'); await capture('dark');
     await evaluate(`document.querySelector('#appearance').value='light';document.querySelector('#appearance').dispatchEvent(new Event('change'))`);
@@ -132,11 +174,19 @@ app.whenReady().then(async () => {
       window.webContents.debugger.detach();
       await evaluate(`document.querySelector('[data-route=monitor]').click()`);
     }
+    await evaluate(`document.querySelector('[data-route=monitor]').click()`);
     offline = true;
     await evaluate(`document.querySelector('#refresh-traffic').click()`);
-    await wait(`document.querySelector('[data-signal]').textContent==='Không có dữ liệu'`);
-    assert.equal(await evaluate(`document.querySelectorAll('.signal-color.green,.signal-color.red').length`), 0);
+    await wait(`document.querySelector('#traffic-dashboard [data-signal]').textContent==='Không có dữ liệu'`);
+    assert.equal(await evaluate(`document.querySelectorAll('#traffic-dashboard .signal-color.green,#traffic-dashboard .signal-color.red').length`), 0);
+    await evaluate(`document.querySelector('[data-route=overview]').click();document.querySelector('#refresh-overview').click()`);
+    await wait(`document.querySelector('#overview-total').textContent==='—'`);
+    assert.equal(await evaluate(`document.querySelector('#overview-devices').textContent`), '—', 'Unavailable connectivity is not shown as zero');
     offline = false;
+    await evaluate(`document.querySelector('#refresh-overview').click()`);
+    await wait(`document.querySelector('#overview-total').textContent==='1'`);
+    await evaluate(`history.replaceState({workspaceDepth:0},'', '#settings');window.dispatchEvent(new HashChangeEvent('hashchange'));window.dispatchEvent(new Event('traffic-back',{cancelable:true}))`);
+    await wait(`location.hash==='#overview' && !document.querySelector('#system-overview').hidden`);
     if (!web) {
       const probe = await evaluate(`window.desktopTraffic.probeBackend(${JSON.stringify(origin)})`); assert.equal(probe.data.status, 'ok');
       dialog.showSaveDialog = async () => ({ canceled: true });
@@ -145,7 +195,7 @@ app.whenReady().then(async () => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
       const saved = await evaluate(`window.desktopTraffic.saveFile('traffic-demo.json','e30=')`); assert.equal(saved.saved, true); assert.equal(readFileSync(destination, 'utf8'), '{}');
     }
-    console.log(`PASS ${web ? 'browser' : 'native desktop'}: auth and six workspaces at 320/390/600/768/1024/1360, touch targets, 200/400% zoom, first signal, drafts, history, theme, offline state${web ? '' : ', actual C++ load/step/reset/release, candidate probe and save/cancel'}`);
+    console.log(`PASS ${web ? 'browser' : 'native desktop'}: auth and eight management pages at 320/390/600/768/1024/1360, touch targets, 200/400% zoom, first signal, drafts, history, theme, offline state${web ? '' : ', actual C++ load/step/reset/release, candidate probe and save/cancel'}`);
   } catch (error) {
     console.error(error);
     if (window && !window.isDestroyed()) {

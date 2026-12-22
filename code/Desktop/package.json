@@ -15,11 +15,12 @@
     "test:smoke": "npm run build:ui && electron scripts/smoke.cjs --smoke-test",
     "test:design": "npm run build:ui && electron scripts/design-smoke.cjs --smoke-test && electron scripts/design-smoke.cjs --web-design-test",
     "test:use-cases": "npm run test:smoke",
-    "test:camera-web": "npm --prefix ../Web/frontend run build && electron scripts/camera-web-smoke.cjs",
-    "test:camera-native": "npm run build:ui && electron scripts/camera-web-smoke.cjs --native-camera-test --smoke-test",
+    "test:camera-web": "node ../scripts/build-clients.mjs web --cameras && electron scripts/camera-web-smoke.cjs",
+    "test:camera-native": "node ../scripts/build-clients.mjs desktop --cameras && electron scripts/camera-web-smoke.cjs --native-camera-test --smoke-test",
     "test:ai": "npm run build:ui && electron scripts/ai-smoke.cjs --smoke-test",
     "test:simulation": "npm run build:ui && electron scripts/simulation-smoke.cjs --smoke-test",
-    "test:simulation-web": "npm --prefix ../Web/frontend run build && electron scripts/simulation-smoke.cjs --web-simulation-test"
+    "test:simulation-web": "npm --prefix ../Web/frontend run build && electron scripts/simulation-smoke.cjs --web-simulation-test",
+    "test:wokwi": "npm --prefix ../Web/frontend run build && electron scripts/simulation-smoke.cjs --wokwi-test"
   },
   "devDependencies": {
     "electron": "45.3.2",

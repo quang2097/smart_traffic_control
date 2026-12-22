@@ -90,8 +90,8 @@ app.whenReady().then(() => {
   let lastExport;
   ipcMain.handle('traffic:save-file', async (event, name, data) => {
     trusted(event);
-    if (!['traffic-classification.png','traffic-demo.json','traffic-simulation.json'].includes(name) || typeof data !== 'string' || data.length > 12 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error('Dữ liệu xuất không hợp lệ hoặc quá lớn.');
-    const result = await dialog.showSaveDialog(window, { title: 'Lưu tệp Smart Traffic', defaultPath: path.join(app.getPath('downloads'), name), filters: [{ name: name.endsWith('.png') ? 'Ảnh PNG' : 'Cấu hình / kết quả JSON', extensions: [name.endsWith('.png') ? 'png' : 'json'] }] });
+    if (!['traffic-classification.png','traffic-demo.json','traffic-simulation.json','traffic-comparison.json','sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].includes(name) || typeof data !== 'string' || data.length > 12 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error('Dữ liệu xuất không hợp lệ hoặc quá lớn.');
+    const result = await dialog.showSaveDialog(window, { title: 'Lưu tệp Smart Traffic', defaultPath: path.join(app.getPath('downloads'), name), filters: [{ name: name.endsWith('.png') ? 'Ảnh PNG' : 'Cấu hình / kết quả JSON', extensions: [path.extname(name).slice(1)] }] });
     if (result.canceled || !result.filePath) return { saved: false };
     await writeFile(result.filePath, Buffer.from(data, 'base64'));
     lastExport = result.filePath;

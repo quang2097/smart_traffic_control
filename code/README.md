@@ -2,6 +2,8 @@
 
 This guide covers the web app, backend, Electron desktop app, Android app, map simulation, video/AI demo, training tools, and optional ESP32/Wokwi simulation.
 
+**Start here for the website presentation:** [supported demo quick-start](DEMO_QUICKSTART.md). In PowerShell, run `.\Start-Demo.ps1 -Setup` once, then `.\Start-Demo.ps1` for daily startup. Website and API share http://localhost:3000; browser simulation defaults to the server. The commands below describe alternative development and specialist paths.
+
 **The commands below use Windows Command Prompt (CMD)**, not PowerShell. They assume this checkout is at **D:\whateveraboutit\smart_parking\code**; replace that prefix if your checkout is elsewhere. Open a separate terminal for each long-running command and leave it open. Press **Ctrl+C** in that terminal to stop it.
 
 ## Contents
@@ -30,7 +32,7 @@ This guide covers the web app, backend, Electron desktop app, Android app, map s
 | Web frontend | Database + backend + Vite | http://localhost:5173 |
 | Desktop app | Database + backend + Desktop | A native window; no Vite required |
 | Android app | Database + backend + installed APK | Configure the backend address inside the app |
-| Map simulation in a desktop browser | Web frontend + local simulation companion | Companion: http://127.0.0.1:8766 |
+| Map simulation in a desktop browser | Native runtime on the backend; optional local companion | Server by default; local companion: http://127.0.0.1:8766 |
 | Map simulation in Desktop | Desktop + built local simulation runtime | Uses local IPC; no companion terminal |
 | Map simulation in Android | Android + simulation runtime installed on the backend computer | Runs through the existing backend on port 3000 |
 | Video classification in any client | Backend AI environment + backend | Python worker starts automatically |
@@ -114,7 +116,7 @@ NODE_ENV=development
 
 For an existing PostgreSQL installation, keep its actual DATABASE_URL instead. Client apps only receive the backend address; database credentials stay on the backend.
 
-Apply all four migrations, including the ESP32 tables:
+Apply all six migrations (001-006), including ESP32 management and simulation links:
 
 ~~~cmd
 cd /d D:\whateveraboutit\smart_parking\code\Web\backend
@@ -122,6 +124,8 @@ npm run db:migrate
 ~~~
 
 Rerun migrations after updating the project when new migrations are supplied. Do not reset or delete the database.
+
+For a one-command database setup from the repository root, run `.\Setup-Database.ps1`. It uses the existing backend configuration and applies all migrations, including Wokwi simulation links. Normal backend startup with `npm run dev`, `npm start` or `npm run start:temporary-admin` also applies migrations before accepting connections. PostgreSQL and the database named in `DATABASE_URL` must already be available.
 
 ### 4. Create the first administrator
 
@@ -135,6 +139,10 @@ npm run user:create
 ~~~
 
 Sign in using **SEED_EMAIL**, not SEED_NAME. Remove SEED_PASSWORD from .env afterward. Existing accounts are not overwritten; rerunning user:create does not reset their passwords.
+
+Normal backend startup also creates a missing administrator when `SEED_EMAIL`, `SEED_NAME`, `SEED_ROLE=admin` and `SEED_PASSWORD` are configured. `Start-Demo.ps1 -Setup` reads the existing `.env` credentials before deciding whether to prompt. Setup verifies that the configured admin is active and its password matches; an existing different password produces a corrective message. Editing `.env` does not change a password already stored in the database. Use the account's password-change/recovery flow for that.
+
+To diagnose startup credentials without displaying passwords or hashes, run `npm run user:check` in `Web/backend`. `npm run admin:ensure` creates a missing configured admin or verifies the existing one, reporting disabled accounts, non-admin email collisions and mismatched passwords.
 
 Once signed in, an admin can create other admin/user accounts through **Tạo tài khoản**. Public registration is disabled.
 
@@ -335,7 +343,9 @@ npm run setup:python
 
 Saved .signals timing mode needs the native engine but does not need a policy or Python inference environment. Rebuild the runtime after updating the submodule.
 
-### Browser: run the companion locally
+### Browser: server by default; optional local companion
+
+The prepared browser demo uses server computation and **Nạp ví dụ**. No companion is needed. Explicitly select **Máy tính này** under advanced setup before following the local instructions below.
 
 Keep the backend and Vite terminals open. In **another CMD on the computer running the browser**:
 
@@ -375,7 +385,7 @@ Select and upload the matching map, nodes, signals and optional policy files. Th
 
 Use **traffic_policy.pt** or **traffic_policy.onnx** exported by the submodule's training notebooks. New models embed their controller/observation contract: the app restores timing and thresholds and validates group/camera bindings. Optional JSON sidecars must agree with that contract; older normalization-only **model_meta.json** files are informational. Legacy exports still require manually matching training settings.
 
-The updated runtime supports 2-64 group slots, per-camera queue clocks, green history and the separate green-selection decision after clearance. Rebuild **Simulation** after updating the submodule. Desktop/browser computation stays local; Android uses the rebuilt runtime on its backend host. The PPO policy.zip from the separate Train notebooks and raw training checkpoints use different contracts.
+The updated runtime supports 2-64 group slots, per-camera queue clocks, green history and the separate green-selection decision after clearance. Rebuild **Simulation** after updating the submodule. Browser/Android computation defaults to the server; Desktop and the optional browser companion support local computation. The PPO policy.zip from the separate Train notebooks and raw training checkpoints use different contracts.
 
 Full file limits, setup and model details: [Simulation manual](Simulation/README.md).
 
@@ -474,7 +484,7 @@ pio run
 5. Provide a backend address reachable from Wokwi. With its private gateway, use **http://host.wokwi.internal:3000**; the public gateway needs a publicly reachable backend.
 6. Paste the one-line device JSON into Serial Monitor, then queue alternating phases from the dashboard.
 
-Runtime timing changes do not require reflashing. This is simulation hardware; map policies do not automatically drive the ESP32. See [Embedded/README.md](Embedded/README.md) for wiring, networking and credentials.
+Runtime timing changes do not require reflashing. This is simulation hardware. Explicitly link a Native policy run and map its four groups in **Thử nghiệm → Mô phỏng giao thông** after the first fresh device report. See [Embedded/README.md](Embedded/README.md) for wiring, networking and credentials. The shared client opens on **Tổng quan**; [screens and workflows](Web/WORKFLOWS.md) describes the navigation.
 
 ## Stop the applications
 

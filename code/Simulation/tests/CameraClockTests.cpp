@@ -28,8 +28,8 @@ int main() {
             tracker.update(lights,vehicles,regions,now,config);
             const auto& snapshot=tracker.snapshot(); const auto& camera=snapshot.lights.at(1);
             if(camera.category!=code)throw std::runtime_error("Camera classification at "+std::to_string(now)+"s: expected "+std::to_string(code)+", got "+std::to_string(camera.category));
-            require(near(camera.queueAge,age),"Queue age must span every nonempty severity and stay zero when empty");
-            require(near(camera.queueChanged,start),"Nonempty queue entry time drifted");
+            require(near(camera.queueAge,age),"Camera class age must reset on each class change, including None");
+            require(near(camera.queueChanged,start),"Camera class change time drifted");
             const auto& other=snapshot.lights.at(2);
             require(near(other.queueAge,now),"Independent camera clock was reset by another camera");
             const auto input=cameraClassificationFeatures(snapshot,regions,true,true);
@@ -37,23 +37,23 @@ int main() {
         };
         check(0,{independent},0,0,0);
         check(2,{shortQueue,independent},1,0,2);
-        check(5,{shortQueue,moderate,independent},2,3,2);
-        check(8,{shortQueue,moderate,longQueue,independent},3,6,2);
-        check(9,{shortQueue,independent},1,7,2);
-        // A signal phase change does not clear a nonempty camera queue.
+        check(5,{shortQueue,moderate,independent},2,0,5);
+        check(8,{shortQueue,moderate,longQueue,independent},3,0,8);
+        check(9,{shortQueue,independent},1,0,9);
+        // A phase change alone does not reset an unchanged camera class.
         const int oldPhase=tracker.snapshot().lights.at(1).phase;
         lights[0].greenSeconds=1000; lights[0].redSeconds=1; lights[0].offsetSeconds=0;
-        check(10,{shortQueue,independent},1,8,2);
+        check(10,{shortQueue,independent},1,1,9);
         require(tracker.snapshot().lights.at(1).phase!=oldPhase,"Phase-change regression did not exercise a changed phase");
         check(11,{independent},0,0,11);
-        check(20,{independent},0,0,20);
+        check(20,{independent},0,9,11);
         lights[0]=first; // Fresh stopped vehicles start a signal queue on red.
         check(21,{shortQueue,independent},1,0,21);
         check(24,{shortQueue,independent},1,3,21);
         require(tracker.takeQueueChanges().size()==6,"Class-change events must still record severity transitions");
         tracker.reset();tracker.update(lights,{},regions,0,config);
         require(near(tracker.snapshot().lights.at(1).queueAge,0),"Reset retained a previous queue clock");
-        std::cout<<"PASS per-camera continuous nonempty clocks, severity/phase changes, empty reset and policy features\n";
+        std::cout<<"PASS per-camera class clocks, severity/phase changes, stable None age and policy features\n";
         return 0;
     } catch(const std::exception& error) { std::cerr<<error.what()<<'\n';return 1; }
 }

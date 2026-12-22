@@ -2,7 +2,7 @@ type Api = (path: string, body?: unknown) => Promise<any>;
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 export function mountRecovery(host: HTMLElement, role: 'admin' | 'user' | null, api: Api, allowRequest: boolean) {
   document.querySelector('#recovery-dialog')?.remove();
-  const anchor = role === 'admin' ? host.querySelector('.account') : allowRequest ? host.querySelector('#auth-form') : null;
+  const anchor = role === 'admin' ? host.querySelector('#admin-workspace .account') : allowRequest ? host.querySelector('#auth-form') : null;
   if (!anchor) return;
   const open = document.createElement('button');
   open.type = 'button'; open.className = role === 'admin' ? 'secondary' : 'back';

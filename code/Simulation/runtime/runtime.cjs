@@ -3,7 +3,7 @@ const { createInterface } = require("node:readline");
 const { existsSync } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHash } = require("node:crypto");
 const { tmpdir } = require("node:os");
 const { SharedPolicyPool } = require("./shared-policy.cjs");
 const LIMIT = 180 * 1024 * 1024;
@@ -69,6 +69,7 @@ function settings(input = {}) {
     yellow: [0.1, 30, 3],
     minGreen: [0, 120, 5],
     tg: [0, 120, 0],
+    switchPenalty: [0, Number.MAX_SAFE_INTEGER, 0],
     minRate: [0.001, 10, 0.02],
     maxRate: [0.001, 10, 1.5],
     speedFactor: [0.1, 5, 1],
@@ -304,15 +305,16 @@ class SimulationRuntime {
     if (!s || s.owner !== owner)
       fail("Phiên mô phỏng không tồn tại hoặc đã hết hạn.", 404);
     if (operation === "clone") {
+      if (body.controller !== undefined && !['saved', 'policy'].includes(body.controller)) fail('Bộ điều khiển không hợp lệ.');
       if (s.busy) fail("Simulation is busy.", 409);
       if (this.cloning)
         fail("Another simulation is being cloned. Retry shortly.", 409);
       this.cloning = true;
       try {
         const input = {
-          settings: { ...s.settings, seed: body.seed ?? s.settings.seed },
+          settings: { ...s.settings, seed: body.seed ?? s.settings.seed, duration: body.duration ?? s.settings.duration },
           algorithm: s.algorithm || "Auto",
-          clientId: s.clientId,
+          clientId: body.clientId ?? s.clientId,
         };
         for (const [key, filename] of [
           ["map", "map.png"],
@@ -320,7 +322,7 @@ class SimulationRuntime {
           ["signals", "network.signals"],
           [
             "policy",
-            s.files.policy
+            s.files.policy && body.controller !== 'saved'
               ? "policy" + path.extname(s.files.policy).toLowerCase()
               : null,
           ],
@@ -435,6 +437,9 @@ class SimulationRuntime {
         s.action = s.state.group_count;
         s.submitAction = false;
         s.history = [];
+        s.latestDecision = null;
+        s.decisions = [];
+        s.demandProof = null;
         this.validatePolicyState(s);
         this.onState(s);
         return this.result(s);
@@ -449,6 +454,8 @@ class SimulationRuntime {
             : "saved signal timings",
           policyContract: s.contract ?? null,
           history: s.history,
+          decisions: s.decisions || [],
+          demandProof: await this.demandProof(s),
           state: s.state,
         };
       const target = Math.min(s.state.time + body.seconds, s.settings.duration);
@@ -494,6 +501,10 @@ class SimulationRuntime {
             throw new Error("Policy chọn hành động bị khóa bởi bộ điều khiển.");
           s.nextDecision = s.state.time + s.settings.decisionInterval;
           s.submitAction = true;
+          s.latestDecision = { time: s.state.time, requestedGroups: requested, selectedAction: s.action,
+            cameras: s.state.cameras ?? [], selectingGreen: Boolean(s.state.selectingGreen) };
+          (s.decisions ??= []).push(s.latestDecision);
+          if (s.decisions.length > 10000) s.decisions.shift();
         }
         const seconds = Math.min(
             target - s.state.time,
@@ -537,6 +548,7 @@ class SimulationRuntime {
     const text = await s.engine.call(message, 60000);
     const value = JSON.parse(text);
     if (value.error) throw new Error(value.error);
+    if (value.directory) s.recordDirectory = value.directory;
     delete value.directory;
     delete value.runnerInput;
     return value;
@@ -552,8 +564,27 @@ class SimulationRuntime {
       policyContract: s.contract ?? null,
       playing: Boolean(s.driver),
       persistent: Boolean(s.persistent),
+      latestDecision: s.latestDecision ?? null,
       state: s.state,
     };
+  }
+  async demandProof(s) {
+    if (!s.state.done || !s.recordDirectory) return null;
+    if (s.demandProof) return s.demandProof;
+    const directory = path.resolve(s.recordDirectory);
+    const relative = path.relative(s.directory, directory);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+    // The Native recorder closes these files at the horizon. Ignore insertion
+    // success: offered arrivals must match even when one controller blocks entry.
+    const attempts = (await fs.readFile(path.join(directory, 'spawn_attempts.csv'), 'utf8')).trim().split(/\r?\n/).slice(1);
+    const offered = attempts.filter(Boolean).map(line => {
+      const [time, node, rate] = line.split(',').map(Number);
+      if (![time, node, rate].every(Number.isFinite)) throw new Error('Invalid offered demand recording.');
+      return [Math.round(time * 1e6), node, rate];
+    });
+    if (offered.length !== s.state.requested) return null;
+    return s.demandProof = { schema: 'native-offered-demand-v1', count: offered.length,
+      sha256: createHash('sha256').update(JSON.stringify(offered)).digest('hex'), timeResolutionSeconds: 0.000001 };
   }
   validatePolicyState(s) {
     if (!s.contract) return;
@@ -759,6 +790,7 @@ class SimulationRuntime {
             short_limit: "shortLimit",
             moderate_limit: "moderateLimit",
             group_order: "groupOrder",
+            switch_penalty: "switchPenalty",
           };
           for (const [key, name] of Object.entries(mapping))
             if (ready.timing[key] !== undefined)
@@ -793,6 +825,7 @@ class SimulationRuntime {
         yellow: "yellow",
         minGreen: "min-green",
         tg: "tg",
+        switchPenalty: "switch-penalty",
         minRate: "min-rate",
         maxRate: "max-rate",
         groups: "groups",

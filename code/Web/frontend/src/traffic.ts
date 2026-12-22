@@ -1,12 +1,13 @@
 import { pollWhileVisible } from './visible-polling';
+import { confirmAction } from './dialogs';
 type Api = (path: string, body?: unknown) => Promise<any>;
 type Intersection = {
   id: string; name: string; location: string; mode: string; version: number;
   north_south_green: number; east_west_green: number; yellow: number; all_red: number;
   signals: { northSouth: string; eastWest: string; remaining: number | null };
 };
-let dispose = () => {};
-export function stopDashboard() { dispose(); dispose = () => {}; }
+const disposers = new Set<() => void>();
+export function stopDashboard() { disposers.forEach(dispose => dispose()); disposers.clear(); }
 const escape = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const colors: Record<string, string> = { red: 'Đỏ', yellow: 'Vàng', green: 'Xanh' };
 const modes: Record<string, string> = { automatic: 'Chu kỳ tự động', all_red: 'Giữ đỏ toàn phần' };
@@ -17,32 +18,40 @@ function historyDifference(current: any, previous: any) {
   return ([['north_south_green','Xanh Bắc–Nam'], ['east_west_green','Xanh Đông–Tây'], ['yellow','Vàng'], ['all_red','Đỏ toàn phần']] as const)
     .filter(([key]) => current[key] !== previous[key]).map(([key,label]) => `${label}: ${previous[key]} → ${current[key]} giây`).join(' · ');
 }
-export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: Api) {
-  stopDashboard();
+export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: Api, view: 'monitor' | 'management' = 'monitor') {
+  const management = view === 'management' && role === 'admin';
+  const prefix = management ? 'management-' : '';
+  let stopPolling = () => {};
   let rows: Intersection[] = [];
   let refreshing = false;
   let disposed = false, revision = 0, historyRevision = 0;
-  dispose = () => { disposed = true; revision++; historyRevision++; };
-  host.innerHTML = `<div class="dashboard-heading"><h2>Nút giao & tín hiệu</h2><button type="button" id="refresh-traffic">Tải lại</button></div><p class="simulation-note"><strong>MÔ PHỎNG</strong> · Tín hiệu tính từ cấu hình máy chủ; không xác nhận đèn thực tế.</p><div class="overview-bar"><span id="traffic-overview">Đang tải nút giao…</span><input id="traffic-search" type="search" aria-label="Tìm nút giao" placeholder="Tìm tên hoặc vị trí"><select id="traffic-filter" aria-label="Lọc nút giao"><option value="all">Tất cả nút giao</option><option value="favorites">Đã đánh dấu</option><option value="all_red">Giữ đỏ toàn phần</option><option value="automatic">Chu kỳ tự động</option></select><button type="button" id="traffic-density" aria-pressed="false">Danh sách gọn</button></div><p id="traffic-status">Đang tải…</p><p id="traffic-announcement" class="sr-only" role="status"></p>${role === 'admin' ? '<details class="new-intersection"><summary>+ Thêm nút giao</summary><form id="intersection-form"><label for="intersection-name">Tên nút giao</label><input id="intersection-name" name="name" maxlength="120" required><label for="intersection-location">Vị trí</label><input id="intersection-location" name="location" maxlength="240" required><button class="primary" type="submit">Tạo nút giao ở chế độ đỏ toàn phần</button><p class="inline-feedback" role="status"></p></form></details>' : ''}<div id="intersection-list" class="intersection-list"></div><p id="traffic-filter-empty" class="empty-state" hidden>Không có nút giao phù hợp. Thử tên khác hoặc bỏ bộ lọc.</p><section id="signal-history"></section>`;
-  const status = host.querySelector<HTMLElement>('#traffic-status')!;
-  const list = host.querySelector<HTMLElement>('#intersection-list')!;
+  const dataChanged = (event: Event) => { if ((event as CustomEvent).detail !== host) void load(); };
+  window.addEventListener('traffic-intersections-changed', dataChanged);
+  disposers.add(() => { disposed = true; revision++; historyRevision++; stopPolling(); window.removeEventListener('traffic-intersections-changed', dataChanged); });
+  host.innerHTML = `<div class="dashboard-heading"><h2>${management ? 'Danh sách nút giao' : 'Tín hiệu theo nút giao'}</h2><button type="button" id="${prefix}refresh-traffic" data-field="refresh-traffic">Tải lại</button></div><p class="simulation-note"><strong>MÔ PHỎNG</strong> · Tín hiệu tính từ cấu hình máy chủ; không xác nhận đèn thực tế.</p><div class="overview-bar"><span id="${prefix}traffic-overview" data-field="traffic-overview">Đang tải nút giao…</span><input id="${prefix}traffic-search" data-field="traffic-search" type="search" aria-label="Tìm nút giao" placeholder="Tìm tên hoặc vị trí"><select id="${prefix}traffic-filter" data-field="traffic-filter" aria-label="Lọc nút giao"><option value="all">Tất cả nút giao</option><option value="favorites">Đã đánh dấu</option><option value="all_red">Giữ đỏ toàn phần</option><option value="automatic">Chu kỳ tự động</option></select><button type="button" id="${prefix}traffic-density" data-field="traffic-density" aria-pressed="false">Danh sách gọn</button></div><p id="${prefix}traffic-status" data-field="traffic-status">Đang tải…</p><p id="${prefix}traffic-announcement" data-field="traffic-announcement" class="sr-only" role="status"></p>${management ? '<details class="new-intersection"><summary>+ Thêm nút giao</summary><form id="intersection-form"><label for="intersection-name">Tên nút giao</label><input id="intersection-name" name="name" maxlength="120" required><label for="intersection-location">Vị trí</label><input id="intersection-location" name="location" maxlength="240" required><button class="primary" type="submit">Tạo nút giao ở chế độ đỏ toàn phần</button><p class="inline-feedback" role="status"></p></form></details>' : ''}<div id="${prefix}intersection-list" data-field="intersection-list" class="intersection-list"></div><p id="${prefix}traffic-filter-empty" data-field="traffic-filter-empty" class="empty-state" hidden>Không có nút giao phù hợp. Thử tên khác hoặc bỏ bộ lọc.</p><section id="${prefix}signal-history" data-field="signal-history"></section>`;
+  const status = host.querySelector<HTMLElement>('[data-field=traffic-status]')!;
+  host.querySelector('.simulation-note')!.innerHTML = management
+    ? 'Thêm nút giao, chọn chế độ điều khiển và lưu chu kỳ đèn. Thay đổi được ghi vào lịch sử của từng nút giao.'
+    : 'Tín hiệu tính từ chu kỳ đã lưu và đồng hồ máy chủ. ' + (role === 'admin' ? '<a href="#intersections">Quản lý nút giao & chu kỳ →</a>' : 'Đèn do thiết bị báo cáo được theo dõi riêng bởi quản trị viên.');
+  host.querySelector('.simulation-note')!.classList.add('traffic-source-note');
+  const list = host.querySelector<HTMLElement>('[data-field=intersection-list]')!;
   list.innerHTML = '<div class="empty-state" aria-busy="true">Đang tải các nút giao…</div>';
   let storedFavorites: string[] = [];
   try { const stored = JSON.parse(localStorage.getItem('smart-traffic.favorites') || '[]'); if (Array.isArray(stored)) storedFavorites = stored.filter(id => typeof id === 'string'); } catch { /* Ignore invalid display preferences. */ }
   const favorites = new Set(storedFavorites);
-  const density = host.querySelector<HTMLButtonElement>('#traffic-density')!;
+  const density = host.querySelector<HTMLButtonElement>('[data-field=traffic-density]')!;
   const setDensity = (dense: boolean) => { list.classList.toggle('is-dense', dense); density.setAttribute('aria-pressed', String(dense)); };
   setDensity(localStorage.getItem('smart-traffic.density') === 'compact');
   density.onclick = () => { const dense = !list.classList.contains('is-dense'); setDensity(dense); localStorage.setItem('smart-traffic.density', dense ? 'compact' : 'comfortable'); };
   let wasError = false;
   const report = (message: string, error = false) => {
     status.textContent = message; status.className = error ? 'traffic-error' : '';
-    if (error !== wasError) host.querySelector('#traffic-announcement')!.textContent = error ? message : 'Đã kết nối lại máy chủ.';
+    if (error !== wasError) host.querySelector('[data-field=traffic-announcement]')!.textContent = error ? message : 'Đã kết nối lại máy chủ.';
     wasError = error;
   };
   function filterRows() {
-    const query = host.querySelector<HTMLInputElement>('#traffic-search')!.value.toLocaleLowerCase('vi');
-    const filter = host.querySelector<HTMLSelectElement>('#traffic-filter')!.value;
+    const query = host.querySelector<HTMLInputElement>('[data-field=traffic-search]')!.value.toLocaleLowerCase('vi');
+    const filter = host.querySelector<HTMLSelectElement>('[data-field=traffic-filter]')!.value;
     let visible = 0;
     for (const row of rows) {
       const show = `${row.name} ${row.location}`.toLocaleLowerCase('vi').includes(query) && (filter === 'all' || filter === 'favorites' && favorites.has(row.id) || filter === row.mode);
@@ -50,11 +59,11 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
       if (card) card.hidden = !show;
       if (show) visible++;
     }
-    host.querySelector<HTMLElement>('#traffic-filter-empty')!.hidden = !rows.length || visible > 0;
-    host.querySelector('#traffic-overview')!.textContent = `${visible}/${rows.length} nút giao · ${rows.filter(row => row.mode === 'all_red').length} giữ đỏ`;
+    host.querySelector<HTMLElement>('[data-field=traffic-filter-empty]')!.hidden = !rows.length || visible > 0;
+    host.querySelector('[data-field=traffic-overview]')!.textContent = `${visible}/${rows.length} nút giao · ${rows.filter(row => row.mode === 'all_red').length} giữ đỏ`;
   }
-  host.querySelector('#traffic-search')!.addEventListener('input', filterRows);
-  host.querySelector('#traffic-filter')!.addEventListener('change', filterRows);
+  host.querySelector('[data-field=traffic-search]')!.addEventListener('input', filterRows);
+  host.querySelector('[data-field=traffic-filter]')!.addEventListener('change', filterRows);
   function preview(form: HTMLFormElement) {
     const data = new FormData(form);
     const cycle = Number(data.get('north_south_green')) + Number(data.get('east_west_green')) + 2 * (Number(data.get('yellow')) + Number(data.get('all_red')));
@@ -78,7 +87,7 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
   function draw() {
     const drafts = new Map([...list.querySelectorAll<HTMLFormElement>('form[data-dirty=true]')].map(form => [form.dataset.configure!, { version: form.dataset.version!, values: [...new FormData(form).entries()] }]));
     const expanded = new Set([...list.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail => detail.closest<HTMLElement>('[data-id]')!.dataset.id));
-    list.innerHTML = rows.length ? rows.map(row => `<article class="intersection-card" data-id="${row.id}"><div class="intersection-title"><div><h3>${escape(row.name)}</h3><p>${escape(row.location)}</p></div><span class="role">${modes[row.mode]}</span><button type="button" class="favorite-button" data-favorite="${row.id}" aria-label="Đánh dấu ${escape(row.name)}" aria-pressed="${favorites.has(row.id)}">${favorites.has(row.id) ? '★' : '☆'}</button></div><div class="signal-pair"><div>Bắc–Nam <strong data-signal="northSouth"></strong></div><div>Đông–Tây <strong data-signal="eastWest"></strong></div><p data-countdown></p></div><p class="plan-summary">Cấu hình đã lưu · Xanh B–N ${row.north_south_green}s · Xanh Đ–T ${row.east_west_green}s · Vàng ${row.yellow}s · Đỏ toàn phần ${row.all_red}s</p>${role === 'admin' ? `<details><summary>Cấu hình tín hiệu</summary><form data-configure="${row.id}" data-version="${row.version}"><label>Chế độ<select name="mode"><option value="all_red" ${row.mode === 'all_red' ? 'selected' : ''}>Giữ đỏ toàn phần</option><option value="automatic" ${row.mode === 'automatic' ? 'selected' : ''}>Chu kỳ tự động</option></select></label><div class="timing-grid">${timingFields(row)}</div><p class="timing-preview"></p><button class="primary" type="submit">Lưu cấu hình</button><button type="button" data-discard="${row.id}">Bỏ thay đổi</button><button type="button" data-reapply="${row.id}" hidden>Tải bản mới & giữ nháp để áp dụng lại</button><p class="inline-feedback" role="status"></p></form></details>` : ''}<button type="button" class="history-button" data-history="${row.id}">Xem lịch sử thay đổi</button><div class="card-history"></div></article>`).join('') : '<div class="empty-state">Chưa có nút giao. Quản trị viên có thể thêm nút giao để bắt đầu.</div>';
+    list.innerHTML = rows.length ? rows.map(row => `<article class="intersection-card" data-id="${row.id}"><div class="intersection-title"><div><h3>${escape(row.name)}</h3><p>${escape(row.location)}</p></div><span class="role">${modes[row.mode]}</span><button type="button" class="favorite-button" data-favorite="${row.id}" aria-label="Đánh dấu ${escape(row.name)}" aria-pressed="${favorites.has(row.id)}">${favorites.has(row.id) ? '★' : '☆'}</button></div><div class="signal-pair"><div>Bắc–Nam <strong data-signal="northSouth"></strong></div><div>Đông–Tây <strong data-signal="eastWest"></strong></div><p data-countdown></p></div><p class="plan-summary">Cấu hình đã lưu · Xanh B–N ${row.north_south_green}s · Xanh Đ–T ${row.east_west_green}s · Vàng ${row.yellow}s · Đỏ toàn phần ${row.all_red}s</p>${management ? `<details><summary>Cấu hình tín hiệu</summary><form data-configure="${row.id}" data-version="${row.version}"><label>Chế độ<select name="mode"><option value="all_red" ${row.mode === 'all_red' ? 'selected' : ''}>Giữ đỏ toàn phần</option><option value="automatic" ${row.mode === 'automatic' ? 'selected' : ''}>Chu kỳ tự động</option></select></label><div class="timing-grid">${timingFields(row)}</div><p class="timing-preview"></p><button class="primary" type="submit">Lưu cấu hình</button><button type="button" data-discard="${row.id}">Bỏ thay đổi</button><button type="button" data-reapply="${row.id}" hidden>Tải bản mới & giữ nháp để áp dụng lại</button><p class="inline-feedback" role="status"></p></form></details>` : ''}<div class="intersection-actions"><button type="button" class="history-button" data-history="${row.id}">Xem lịch sử thay đổi</button>${role === 'admin' ? `<button type="button" class="danger" data-delete-intersection="${row.id}" aria-label="Xóa nút giao ${escape(row.name)}">Xóa nút giao</button>` : ''}</div><div class="card-history"></div></article>`).join('') : '<div class="empty-state">Chưa có nút giao. Quản trị viên có thể thêm nút giao để bắt đầu.</div>';
     for (const form of list.querySelectorAll<HTMLFormElement>('[data-configure]')) {
       const draft = drafts.get(form.dataset.configure!);
       if (draft) {
@@ -111,15 +120,15 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
       const data = await api('/api/traffic/intersections');
       if (disposed || current !== revision || !host.isConnected) return;
       const latest: Intersection[] = data.intersections;
-      // Never overwrite an administrator's unsaved form on a background poll.
+      // Monitoring can adopt new plans immediately; management preserves drafts.
       const changed = latest.length !== rows.length || latest.some(row => rows.find(old => old.id === row.id)?.version !== row.version);
-      if (redraw) { rows = latest; draw(); }
+      if (redraw || (!management && changed)) { rows = latest; draw(); }
       else if (!changed) updateSignals(latest);
       else {
         host.querySelectorAll<HTMLElement>('[data-signal]').forEach(el => { el.textContent = 'Cần tải lại'; el.className = 'signal-color'; });
         host.querySelectorAll('[data-countdown]').forEach(el => { el.textContent = 'Cấu hình đã thay đổi'; });
       }
-      report(changed && !redraw ? 'Cấu hình đã thay đổi. Nhấn Tải lại để xem dữ liệu mới trước khi lưu.' : `Cập nhật máy chủ: ${new Date(data.serverTime).toLocaleTimeString('vi-VN')}`);
+      report(changed && !redraw && management ? 'Cấu hình đã thay đổi. Nhấn Tải lại để xem dữ liệu mới trước khi lưu.' : `Cập nhật máy chủ: ${new Date(data.serverTime).toLocaleTimeString('vi-VN')}`);
     } catch (error) {
       if (!disposed && current === revision && host.isConnected) {
         // Remove stale colors when the connection cannot confirm state.
@@ -130,7 +139,7 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
       }
     } finally { if (current === revision) refreshing = false; }
   }
-  host.querySelector('#refresh-traffic')!.addEventListener('click', () => { void load(); });
+  host.querySelector('[data-field=refresh-traffic]')!.addEventListener('click', () => { void load(); });
   host.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.target as HTMLFormElement;
@@ -162,6 +171,24 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
     finally { button.disabled = false; }
   });
   host.addEventListener('click', async event => {
+    const deletion = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-delete-intersection]');
+    if (deletion && role === 'admin') {
+      const row = rows.find(row => row.id === deletion.dataset.deleteIntersection);
+      if (!row || deletion.disabled) return;
+      deletion.disabled = true;
+      try {
+        if (!await confirmAction(`Xóa nút giao “${row.name}”?`, 'Nút giao, lịch sử và bộ điều khiển ESP32 liên quan (nếu có) sẽ bị xóa. Thao tác này không thể hoàn tác.', 'Xóa nút giao')) return;
+        if (disposed) return;
+        await api(`/api/traffic/intersections/${row.id}/delete`, { version: row.version });
+        favorites.delete(row.id);
+        localStorage.setItem('smart-traffic.favorites', JSON.stringify([...favorites]));
+        await load();
+        window.dispatchEvent(new CustomEvent('traffic-intersections-changed', { detail: host }));
+        report(`Đã xóa nút giao ${row.name}.`);
+      } catch (error) { await load(); report((error as Error).message, true); }
+      finally { if (deletion.isConnected) deletion.disabled = false; }
+      return;
+    }
     const favorite = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-favorite]');
     if (favorite) {
       const id = favorite.dataset.favorite!; if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
@@ -194,6 +221,5 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
     finally { button.disabled = false; }
   });
   void load();
-  const stopPolling = pollWhileVisible(host, () => { void load(false); });
-  dispose = () => { disposed = true; revision++; historyRevision++; stopPolling(); };
+  stopPolling = pollWhileVisible(host, () => { void load(false); });
 }

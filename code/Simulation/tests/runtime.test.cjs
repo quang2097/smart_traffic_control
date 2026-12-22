@@ -461,7 +461,7 @@ for (const extension of ["pt", "onnx"])
         assert.equal(run.state.policyObservation.length, 36);
         assert.equal(run.state.group_count, 4);
         assert.equal(run.state.cameras.length, 8);
-        assert.equal(run.state.cameraQueueAgeRule, "continuous_nonempty_v1");
+        assert.equal(run.state.cameraQueueAgeRule, "class_age_v1");
         assert.equal(run.settings.tg, 0.5);
         assert.equal(run.settings.tr, 1);
         assert.equal(run.settings.minGreen, 1);
@@ -496,23 +496,15 @@ for (const extension of ["pt", "onnx"])
               .size <= 1,
           );
           for (const camera of frame.cameras) {
-            if (!camera.queueCode) {
-              assert.equal(camera.queueAge, 0);
-              assert.equal(camera.queueStartedAt, null);
-            } else {
-              assert.ok(
-                Math.abs(
-                  camera.queueAge - (frame.time - camera.queueStartedAt),
-                ) < 1e-6,
-              );
-              if (camera.queueAge > 0) positiveAges++;
-            }
+            assert.ok(camera.queueAge >= 0);
+            assert.ok(Math.abs(camera.queueAge - (frame.time - camera.queueChangedAt)) < 1e-6);
+            if (camera.queueAge > 0) positiveAges++;
           }
         }
         assert.ok(decisions > 0);
         assert.ok(
           positiveAges > 0,
-          "Physical queues must exercise nonzero camera timers",
+          "Camera classes must exercise nonzero timers",
         );
         const exported = await runtime.call("owner", "export", { id: run.id });
         assert.deepEqual(
@@ -521,7 +513,7 @@ for (const extension of ["pt", "onnx"])
         );
         assert.equal(
           exported.history.at(-1).cameraQueueAgeRule,
-          "continuous_nonempty_v1",
+          "class_age_v1",
         );
         await runtime.call("owner", "reset", { id: run.id });
         const replay = (

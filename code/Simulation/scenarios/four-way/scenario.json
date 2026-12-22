@@ -1,0 +1,33 @@
+{
+  "version": "1.0.0",
+  "name": "Nút giao bốn nhóm",
+  "sourceRevision": "9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb",
+  "engine": "Traffic_Simulation Native",
+  "groups": [
+    "Đông–Tây · làn 1",
+    "Đông–Tây · làn 2",
+    "Bắc–Nam · làn 1",
+    "Bắc–Nam · làn 2"
+  ],
+  "files": {
+    "signals": "network.signals",
+    "map": "map.png",
+    "nodes": "network.nodes"
+  },
+  "sha256": {
+    "signals": "8cc2e6a54a2dc333c7caea7871275a6170daeaa68ba439c6652b5af6c9b1c26a",
+    "map": "851ee2f79d5e017cfe09c223265188c482a3364940d52aa94e64734ba35d58a0",
+    "nodes": "1efd8ce57240b266726fef483fe59b2362b80a96177ba6e493a4389d306e2751"
+  },
+  "settings": {
+    "duration": 120,
+    "removeStoppedOpenJunctions": false,
+    "cameraRange": 80,
+    "maxVehicles": 150,
+    "minRate": 0.08,
+    "moderateLimit": 60,
+    "shortLimit": 20,
+    "maxRate": 0.3,
+    "seed": 42
+  }
+}

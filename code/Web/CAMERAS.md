@@ -1,5 +1,9 @@
 # Hanoi camera observation — web, desktop and Android
 
+## Interface availability
+
+The hardware-camera page is hidden by default while hardware is unavailable. It is excluded from navigation, overview shortcuts and startup preferences. To enable it for a hardware installation, set `VITE_TRAFFIC_CAMERAS_ENABLED=true` in the frontend build environment and rebuild the clients. Camera-specific smoke scripts enable it for their isolated fixtures. Simulated queue cameras and video-file analysis are independent of this flag.
+
 The supplied use case is: **select a road → select a camera on that road → observe traffic**. Both existing account roles can use the shared panel after login on web, desktop and Android. It is separate from simulated traffic-light control.
 
 ## iHanoi access findings

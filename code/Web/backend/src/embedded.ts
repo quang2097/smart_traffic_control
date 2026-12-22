@@ -4,6 +4,8 @@ import { pool } from "./db.js";
 import { digest, newToken } from "./security.js";
 import { embeddedMirrorAdmin, mirrorExchange } from "./embedded-mirror.js";
 import { forgetMirror } from "./simulation-mirror.js";
+import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const phases = ["waiting", "green", "yellow", "clearance"];
@@ -174,6 +176,11 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
     next();
   });
   router.use(embeddedMirrorAdmin());
+  router.get('/template/:name', async (req, res) => {
+    const names = ['sketch.ino', 'StrictController.h', 'MirrorController.h', 'diagram.json', 'libraries.txt'];
+    if (!names.includes(String(req.params.name))) { res.sendStatus(404); return; }
+    res.json({ name: req.params.name, content: await readFile(fileURLToPath(new URL(`../../../Embedded/${req.params.name}`, import.meta.url)), 'utf8') });
+  });
   router.get("/devices", async (_req, res) => {
     const devices = (
       await pool.query(

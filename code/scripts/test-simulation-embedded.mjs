@@ -14,8 +14,10 @@ import { createServer } from "node:net";
 import pg from "../Web/backend/node_modules/pg/lib/index.js";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const uploadsOnly = process.argv.includes("--uploads-only");
-const uiOnly = process.argv.includes('--ui-only');
+const simulationUiOnly = process.argv.includes('--simulation-ui-only');
+const uiOnly = process.argv.includes('--ui-only') || simulationUiOnly;
 const fleetOnly = process.argv.includes('--fleet-only');
+const demoOnly = process.argv.includes('--demo-only');
 const backend = join(root, "Web/backend"),
   windows = process.platform === "win32";
 const pgBin = process.env.TEST_POSTGRES_BIN || "";
@@ -114,7 +116,7 @@ try {
     await pool.query(readFileSync(join(backend, "sql", file), "utf8"));
   await pool.end();
   pool = undefined;
-  if (!uploadsOnly && !uiOnly && !fleetOnly) {
+  if (!uploadsOnly && !uiOnly && !fleetOnly && !demoOnly) {
     await run(
       process.execPath,
       ["scripts/build.mjs"],
@@ -125,6 +127,7 @@ try {
       ["tests/make_policy_fixture.py"],
       join(root, "Simulation"),
     );
+    await run(python, ['tests/reward_profile_test.py'], join(root, 'Simulation'));
     await run(
       process.execPath,
       [
@@ -132,6 +135,8 @@ try {
         "tests/companion.test.cjs",
         "tests/lifecycle.test.cjs",
         "tests/runtime.test.cjs",
+        "tests/demo.test.cjs",
+        "tests/reward-contract.test.cjs",
       ],
       join(root, "Simulation"),
     );
@@ -148,7 +153,11 @@ try {
       backend,
     );
   }
-  if (fleetOnly || (!uploadsOnly && !uiOnly)) await run(process.execPath,['--import','tsx','--test','src/fleet.integration.ts'],backend);
+  if (demoOnly) {
+    await run(process.execPath, ['--import', 'tsx', '--test', 'src/prepared-demo.integration.ts'], backend);
+    await run(process.execPath, ['scripts/start-demo.mjs', '--check']);
+  }
+  if (fleetOnly || (!uploadsOnly && !uiOnly && !demoOnly)) await run(process.execPath,['--import','tsx','--test','src/fleet.integration.ts'],backend);
   if (uploadsOnly || process.argv.includes("--stress-uploads"))
     await run(
       process.execPath,
@@ -168,7 +177,7 @@ try {
     if (!npmCli)
       throw new Error("Set npm_execpath to npm-cli.js for UI checks");
     for (const check of [
-      "test:smoke",
+      ...(simulationUiOnly ? [] : ["test:smoke"]),
       "test:simulation",
       "test:simulation-web",
     ])

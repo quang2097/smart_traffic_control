@@ -1,6 +1,8 @@
 import "./style.css";
 import "./ai-demo.css";
 import "./design.css";
+import './traffic-demo.css';
+import './system.css';
 import { shellMarkup, mountWorkspaces, stopWorkspaces } from "./workspaces";
 import { stopEmbedded } from "./embedded";
 import { stopAiDemo } from "./ai-demo";
@@ -85,7 +87,8 @@ function creationFields() {
 }
 function render() {
   clearInterval(otpTimer);
-  document.body.classList.toggle("signed-in", mode === "account");
+  const inShell = Boolean(user && (mode === 'account' || mode === 'create'));
+  document.body.classList.toggle("signed-in", inShell);
   stopWorkspaces();
   stopEmbedded();
   stopSimulation();
@@ -116,11 +119,17 @@ function render() {
     subtitles.forgot = 'Xác thực bằng OTP gửi đến email của bạn trước khi nhập mật khẩu mới.';
   }
   document.title = `${titles[mode].replace(/[.?]$/, '')} · Smart Traffic`;
-  root.innerHTML = mode === "account" && user ? shellMarkup(user) : `<main class="layout"><aside class="story"><a class="brand" href="/">${icon}<span>smart<span class="brand-light">traffic</span><sup>®</sup></span></a><div class="story-body"><div class="eyebrow"><span></span> DI CHUYỂN THÔNG MINH HƠN</div><h1>Nhịp đèn thông minh.<br>Giao thông<br><em>thông suốt.</em></h1><p>Giám sát nút giao, điều phối tín hiệu.<br>Một hệ thống cho những hành trình an toàn.</p><div class="signal-art" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="story-foot"><span>THÔNG MINH. AN TOÀN. TIỆN LỢI.</span><span>01 — 03</span></div></aside><section class="content"><div class="top-note">ĐIỀU KHIỂN ĐÈN GIAO THÔNG <span>●</span></div><div class="form-wrap"><div class="section-tag">${mode === "account" ? "ĐÃ ĐĂNG NHẬP" : "TÀI KHOẢN CỦA BẠN"}</div><h2>${titles[mode]}</h2><p class="subtitle">${subtitles[mode]}</p><div id="feedback" role="status" aria-live="polite" tabindex="-1" hidden></div>${mode === "account" ? `<div class="account"><div class="avatar">✓</div><h3 id="account-name"></h3><p id="account-email"></p><p id="account-id"></p><span class="role">${user ? roleNames[user.role] : ""}</span><p class="account-note">Bạn đã xác thực thành công vào hệ thống Smart Traffic.</p>${user && user.role === "admin" ? `<button class="primary" id="create-user">Tạo tài khoản ${arrow}</button>` : ""}<button class="primary" id="change-password">Đổi mật khẩu ${arrow}</button><button class="primary" id="logout">Đăng xuất ${arrow}</button></div>` : `<form id="auth-form">${mode === "create" ? creationFields() : ""}${!changing && mode !== "otp" ? '<label for="email">Địa chỉ email</label><input id="email" name="email" type="email" autocomplete="username" placeholder="ban@example.com" required maxlength="254">' : ""}${mode === "forgot" ? recoveryFields() : ""}${mode === "otp" ? '<label for="code">Mã OTP qua email</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="Nhập 6 chữ số" required>' : ""}${mode !== "forgot" && mode !== "otp" ? passwordField(changing || mode === "create" ? "Mật khẩu mới" : "Mật khẩu", "password", changing || mode === "create" ? "new-password" : "current-password", changing || mode === "create" ? 12 : 1) : ""}${changing || mode === "create" ? passwordField("Xác nhận mật khẩu", "confirm", "new-password", 12) : ""}${mode === "login" ? '<div class="form-options"><label class="check"><input type="checkbox" name="remember"> Ghi nhớ đăng nhập</label><button type="button" class="text-button" id="forgot">Quên mật khẩu?</button></div>' : ""}<button class="primary" type="submit">${mode === "create" ? "Tạo tài khoản" : mode === "login" ? "Đăng nhập" : mode === "forgot" ? "Gửi mã OTP qua email" : mode === "otp" ? "Xác nhận mã OTP" : "Lưu mật khẩu mới"} ${arrow}</button>${mode !== "login" ? `<button type="button" class="back" id="back">${mode === "change" || mode === "create" ? "← Quay lại tài khoản" : "← Quay lại đăng nhập"}</button>` : ""}</form>${mode === "login" ? '<div class="help"><span class="help-icon">i</span><p>Chưa có tài khoản?<br><span>Liên hệ quản trị viên hệ thống để được cấp quyền truy cập.</span></p></div>' : ""}`}</div><footer><span>© ${new Date().getFullYear()} Smart Traffic</span><span class="secure"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1 2 3v4c0 4 6 7 6 7s6-3 6-7V3L8 1Z" stroke="currentColor"/><path d="m5 7 2 2 4-4" stroke="currentColor"/></svg> Truy cập theo quyền tài khoản</span></footer></section></main>`;
-  if (user && mode === "account") {
+  root.innerHTML = inShell && user ? shellMarkup(user) : `<main class="layout"><aside class="story"><a class="brand" href="/">${icon}<span>smart<span class="brand-light">traffic</span><sup>®</sup></span></a><div class="story-body"><div class="eyebrow"><span></span> DI CHUYỂN THÔNG MINH HƠN</div><h1>Nhịp đèn thông minh.<br>Giao thông<br><em>thông suốt.</em></h1><p>Giám sát nút giao, điều phối tín hiệu.<br>Một hệ thống cho những hành trình an toàn.</p><div class="signal-art" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="story-foot"><span>THÔNG MINH. AN TOÀN. TIỆN LỢI.</span><span>01 — 03</span></div></aside><section class="content"><div class="top-note">ĐIỀU KHIỂN ĐÈN GIAO THÔNG <span>●</span></div><div class="form-wrap"><div class="section-tag">${mode === "account" ? "ĐÃ ĐĂNG NHẬP" : "TÀI KHOẢN CỦA BẠN"}</div><h2>${titles[mode]}</h2><p class="subtitle">${subtitles[mode]}</p><div id="feedback" role="status" aria-live="polite" tabindex="-1" hidden></div>${mode === "account" ? `<div class="account"><div class="avatar">✓</div><h3 id="account-name"></h3><p id="account-email"></p><p id="account-id"></p><span class="role">${user ? roleNames[user.role] : ""}</span><p class="account-note">Bạn đã xác thực thành công vào hệ thống Smart Traffic.</p>${user && user.role === "admin" ? `<button class="primary" id="create-user">Tạo tài khoản ${arrow}</button>` : ""}<button class="primary" id="change-password">Đổi mật khẩu ${arrow}</button><button class="primary" id="logout">Đăng xuất ${arrow}</button></div>` : `<form id="auth-form">${mode === "create" ? creationFields() : ""}${!changing && mode !== "otp" ? '<label for="email">Địa chỉ email</label><input id="email" name="email" type="email" autocomplete="username" placeholder="ban@example.com" required maxlength="254">' : ""}${mode === "forgot" ? recoveryFields() : ""}${mode === "otp" ? '<label for="code">Mã OTP qua email</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="Nhập 6 chữ số" required>' : ""}${mode !== "forgot" && mode !== "otp" ? passwordField(changing || mode === "create" ? "Mật khẩu mới" : "Mật khẩu", "password", changing || mode === "create" ? "new-password" : "current-password", changing || mode === "create" ? 12 : 1) : ""}${changing || mode === "create" ? passwordField("Xác nhận mật khẩu", "confirm", "new-password", 12) : ""}${mode === "login" ? '<div class="form-options"><label class="check"><input type="checkbox" name="remember"> Ghi nhớ đăng nhập</label><button type="button" class="text-button" id="forgot">Quên mật khẩu?</button></div>' : ""}<button class="primary" type="submit">${mode === "create" ? "Tạo tài khoản" : mode === "login" ? "Đăng nhập" : mode === "forgot" ? "Gửi mã OTP qua email" : mode === "otp" ? "Xác nhận mã OTP" : "Lưu mật khẩu mới"} ${arrow}</button>${mode !== "login" ? `<button type="button" class="back" id="back">${mode === "change" || mode === "create" ? "← Quay lại tài khoản" : "← Quay lại đăng nhập"}</button>` : ""}</form>${mode === "login" ? '<div class="help"><span class="help-icon">i</span><p>Chưa có tài khoản?<br><span>Liên hệ quản trị viên hệ thống để được cấp quyền truy cập.</span></p></div>' : ""}`}</div><footer><span>© ${new Date().getFullYear()} Smart Traffic</span><span class="secure"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1 2 3v4c0 4 6 7 6 7s6-3 6-7V3L8 1Z" stroke="currentColor"/><path d="m5 7 2 2 4-4" stroke="currentColor"/></svg> Truy cập theo quyền tài khoản</span></footer></section></main>`;
+  if (user && inShell) {
     mountWorkspaces(root, user, api);
+    if (mode === 'create') {
+      root.querySelector('#admin-workspace')!.innerHTML = `<article class="surface-card account-create"><h2>Tạo tài khoản</h2><p class="muted">Cấp thông tin đăng nhập và chọn vai trò cho tài khoản mới.</p><form id="auth-form">${creationFields()}<label for="email">Địa chỉ email</label><input id="email" name="email" type="email" autocomplete="off" required maxlength="254">${passwordField('Mật khẩu mới', 'password', 'new-password', 12)}${passwordField('Xác nhận mật khẩu', 'confirm', 'new-password', 12)}<div class="settings-actions"><button class="primary" type="submit">Tạo tài khoản</button><button type="button" id="back">Hủy</button></div></form></article>`;
+    }
     const setup = document.querySelector<HTMLDetailsElement>(".connection-panel");
     if (setup) setup.open = false;
+  }
+  if (mode === 'login') {
+    root.querySelector('#auth-form')!.insertAdjacentHTML('afterend', '<details class="project-overview"><summary>Về hệ thống Smart Traffic</summary><p>Giám sát tín hiệu và kết nối bộ điều khiển Wokwi. Quản trị viên có thể cấu hình nút giao, quản lý bộ điều khiển ESP32 và cấp tài khoản.</p><p>Khu vực Thử nghiệm cung cấp mô phỏng điều khiển AI và phân tích video.</p></details>');
   }
   document.querySelector("#forgot")?.addEventListener("click", () => {
     changingAccount = false;
@@ -128,6 +137,7 @@ function render() {
     render();
   });
   document.querySelector("#create-user")?.addEventListener("click", () => {
+    history.replaceState(history.state, "", "#administration");
     mode = "create";
     render();
   });
@@ -138,11 +148,12 @@ function render() {
     render();
   });
   document.querySelector("#back")?.addEventListener("click", () => {
+    const returnTo = mode === "create" ? "/#administration" : changingAccount && user ? "/#settings" : "/";
     mode = (mode === "change" || mode === "create" || changingAccount) && user ? "account" : "login";
     changingAccount = false;
     challengeId = '';
     resetToken = "";
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", returnTo);
     render();
   });
   document.querySelectorAll<HTMLButtonElement>(".reveal").forEach((button) =>
@@ -253,7 +264,7 @@ function showCreatedAccount(account: User) {
   const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'Sao chép mã tài khoản';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(account.id); copy.textContent = 'Đã sao chép'; } catch { copy.textContent = 'Chọn mã phía trên để sao chép'; } };
   const next = document.createElement('p'); next.textContent = 'Chuyển mã tài khoản và hướng dẫn đăng nhập cho người được cấp quyền qua kênh phù hợp. Mã này cần cho việc khôi phục tài khoản.';
-  card.append(title, details, identity, copy, next); document.querySelector('#feedback')!.after(card);
+  card.append(title, details, identity, copy, next); document.querySelector('#admin-workspace')!.prepend(card);
 }
 
 function feedback(message: string, error = false) {
@@ -384,12 +395,12 @@ window.addEventListener('traffic-back', event => {
   if (expandedMap) { event.preventDefault(); expandedMap.click(); return; }
   const profile = document.querySelector<HTMLDetailsElement>('.profile-menu[open]');
   if (profile) { event.preventDefault(); profile.open = false; profile.querySelector('summary')?.focus(); return; }
-  const more = document.querySelector<HTMLButtonElement>('.workspace-nav.is-expanded #more-workspaces');
-  if (more) { event.preventDefault(); more.click(); return; }
+  const closeNavigation = document.querySelector<HTMLButtonElement>('.workspace-nav.is-expanded #close-navigation');
+  if (closeNavigation) { event.preventDefault(); closeNavigation.click(); return; }
   const back = document.querySelector<HTMLButtonElement>('#back');
   if (back) { event.preventDefault(); back.click(); return; }
-  if (user && mode === 'account' && (history.state?.workspaceDepth > 0 || location.hash !== '#monitor')) {
+  if (user && mode === 'account' && (history.state?.workspaceDepth > 0 || location.hash !== '#overview')) {
     event.preventDefault();
-    if (history.state?.workspaceDepth > 0) history.back(); else location.replace('#monitor');
+    if (history.state?.workspaceDepth > 0) history.back(); else location.replace('#overview');
   }
 });

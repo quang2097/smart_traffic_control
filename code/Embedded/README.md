@@ -2,9 +2,11 @@
 
 This project drives four groups of three LEDs. Admin enrollment selects either the existing two-direction strict queue or a Native model simulation mirror. It is a **simulation controller**, not a certified controller for public-road signal hardware.
 
+For the website demonstration, start with [the supported quick-start](../DEMO_QUICKSTART.md). **Quản lý → Bộ điều khiển ESP32** guides network selection, downloads of the five maintained template files and private Serial setup. In **Mô phỏng giao thông**, load a server scenario, select the board and click **Kết nối Wokwi**. The app waits for the first fresh report and automatically links the board to that run. The fixed-timing example and AI model runs both work. Canceling the wait or disconnecting prevents automatic reconnection until you request it again.
+
 ## Native model demo mode
 
-Use the admin **Tạo nút giao và ESP32** form with **Demo · theo pha Native của model**. The Serial JSON includes `"mode":"simulation_mirror"`; firmware saves the mode with the device credential. In **Mô phỏng bản đồ**, load a policy and use **Triển khai demo** to explicitly link the run and map 1–4 distinct Native groups to the four lamp clusters. The current submodule's four-group model normally uses `1,2,3,4`. Server fleet deployment creates up to 50 independent runs. See [fleet setup](../Simulation/README.md#fleet-deployment-choices).
+Use the admin **Tạo nút giao và ESP32** form with **Mô phỏng Wokwi · theo pha mô phỏng**. The Serial JSON includes `"mode":"simulation_mirror"`; firmware saves the mode with the device credential. In **Mô phỏng giao thông**, choose server computation and load the example or a policy, then use **Kết nối Wokwi**. Clusters A–D default to groups `1,2,3,4`; setup details allow 1–4 distinct Native groups. Advanced local links and independent model fleet deployment remain available. See [fleet setup](../Simulation/README.md#fleet-deployment-choices).
 
 The board polls `/api/embedded/mirror/exchange` every 100 ms. Protocol 2 returns `snapshot:{linkId,runId,seq,phases:[0,1,2,0],simulationTime,playing,leaseMs}` or `null`. Phase codes are 0 red, 1 yellow, 2 green; only one group may be green, with no simultaneous yellow. Native startup may show yellow on several groups before all red. Sequence checks reject older or changed duplicate snapshots. A null/invalid response, Wi-Fi failure or expired source lease immediately sets all groups red. The source lease is at most five seconds. Pause, completion, disable and unlink lead to all red. Model phases follow Native Tg/yellow/Tr and simulated time, subject to network latency; the 10–180/3/2 queue timer is not applied to model snapshots.
 
@@ -35,8 +37,8 @@ Only one green output can be on. All permissive outputs are cleared before the n
 
 ## Server setup and runtime timing
 
-1. In `../Web/backend`, run `npm run db:migrate`, then start the backend normally. Start the web frontend (`npm run dev` in `../Web/frontend`) and sign in as admin.
-2. Open **Điều khiển giao thông**. Create an intersection if needed, then open **ESP32 · Bộ điều khiển Wokwi** and refresh the intersection list.
+1. Start PostgreSQL and the backend normally; the standard npm start commands prepare its tables automatically. For standalone setup, run `.\Setup-Database.ps1` from the repository root. Start the web frontend (`npm run dev` in `../Web/frontend`) and sign in as admin.
+2. Open **Quản lý → Bộ điều khiển ESP32**. Create a new simulation controller for the four-cluster Wokwi workflow, or register an existing intersection for the strict queue workflow below.
 3. Select the intersection and register an ESP32. Each intersection has at most one device. The server displays a one-time device ID/token configuration. The token is stored only as a SHA-256 digest in PostgreSQL.
 4. Enter a backend address reachable from Wokwi. With the Wokwi **private IoT gateway**, use `http://host.wokwi.internal:3000`. Wokwi's public gateway cannot reach your computer's localhost; it needs a publicly reachable backend/tunnel. For HTTPS, provide the server's CA PEM in the dashboard CA field (or the Serial JSON `ca` property). Firmware verifies certificates and never calls `setInsecure()`.
 5. Run the simulator, paste the generated **one-line JSON** into Serial Monitor and send a newline. The board saves connection settings in Preferences/NVS and restarts while all-red. Default Wi-Fi is `Wokwi-GUEST` with an empty password. The JSON can additionally set `ssid` and `password` for another network.

@@ -149,7 +149,7 @@ test("server simulation imports the real submodule files and isolates authentica
       "native-20261210-v2",
     );
     assert.equal(nativeRun.state.policyObservation.length, 36);
-    assert.equal(nativeRun.state.cameraQueueAgeRule, "continuous_nonempty_v1");
+    assert.equal(nativeRun.state.cameraQueueAgeRule, "class_age_v1");
     assert.equal(nativeRun.state.cameras.length, 8);
     const nativeNext = await (
       await call("advance", cookies[0], { id: nativeRun.id, seconds: 1 })

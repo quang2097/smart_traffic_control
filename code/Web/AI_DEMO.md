@@ -2,7 +2,7 @@
 
 ## Run
 
-The web application now opens **Video & AI demo** after sign-in. Existing traffic controls and cameras remain accessible through the workspace navigation.
+The application opens **Tổng quan** after sign-in. Open **Thử nghiệm → Phân tích video** for video classification. Traffic monitoring, cameras and management have their own navigation groups; see [screens and workflows](WORKFLOWS.md).
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if unavailable.
 2. In `backend`, run `npm run ai:setup` once. This creates an isolated Python 3.12 environment and installs Ultralytics, PyTorch, FastAPI and the local worker dependencies. System Python 3.15 is not used.

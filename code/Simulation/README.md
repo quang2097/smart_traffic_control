@@ -1,5 +1,24 @@
 # Shared traffic simulation runtime
 
+## Prepared website demonstration
+
+Start with the [supported website quick-start](../DEMO_QUICKSTART.md) for the packaged scenario, approved-policy setup, server computation and comparison methodology. Browser execution now defaults to the server; select local computation explicitly for the companion instructions below. The packaged four-group scenario is version 1.0.0 from Native revision `9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb`.
+
+### Recorded reward profiles
+
+Policy loading preserves the export's reward version and positive recorded scales. `sum_max_wait_v3` exports with `max_wait_scale_s: 6` are supported; the older Python helper's hard-coded 10-second check is adapted when staging the loader. Formula, population, discounting, camera/group bindings and embedded/sidecar consistency checks remain enforced. The model's `controller.switch_penalty` is forwarded to Native instead of silently using zero. `state.nativeRewardProfile` and the viewer's technical inspector report the executable's actual reward version, scales and switch penalty; the manifest fingerprints the training header and deployment validator too.
+
+For the checked-in Native source, `sum_max_wait_v3` uses camera-visible stopped-vehicle seconds plus integrated squared maximum-wait urgency with a 6-second scale, and subtracts the recorded switch penalty per actual switch. This differs from `mean_max_wait_v2`, which also has a mean-wait term. Deployment inference does not retrain the model or change its objective. A historical export may record different scales; inspect both its embedded contract and the effective Native profile when comparing reward scores.
+
+To diagnose an existing deployment file without changing it:
+
+```powershell
+node scripts/check-simulation-policy.cjs D:/cql_weights_v3_run5/traffic_policy.pt
+node scripts/check-simulation-policy.cjs D:/cql_weights_v3_run5/traffic_policy.onnx --shared
+```
+
+Run these commands from `code` after `npm --prefix Simulation run build`. They load the prepared four-group scenario, advance 30 simulated seconds, print both reward contracts and release their workers. Use a model matching this scenario's camera bindings. A backend/companion/Desktop process already running must be restarted after rebuilding the runtime.
+
 Sign in as an administrator and open **Mô phỏng bản đồ** on web, Desktop or Android. Select the **PNG map**, **.nodes network** and matching **.signals** companion saved by `submodule/Traffic_Simulation`. There is no map editor here. The viewer shows the imported map, nodes, vehicles, signal colors and live group queue/wait metrics. Pan, zoom, play, pause, step, reset with the same seed, or export results as JSON.
 
 ## Where computation runs
@@ -7,10 +26,10 @@ Sign in as an administrator and open **Mô phỏng bản đồ** on web, Desktop
 | Client | Simulation and policy inference |
 | --- | --- |
 | Electron Desktop | Local C++ child process and local Python policy worker, through the isolated IPC bridge |
-| Desktop browser | Local companion at `http://127.0.0.1:8766`; it never substitutes the account server for local execution |
+| Desktop browser | Server by default; optional local companion at `http://127.0.0.1:8766` |
 | Android | The configured backend's authenticated `/api/simulation/*` routes; the phone renders returned state |
 
-Desktop/browser default to local computation; the **Tính toán mô phỏng** selector also offers authenticated server computation. Android defaults to the server. Inputs remain local in local mode and are uploaded in server mode. An explicit admin link can mirror a model run to one registered Wokwi/ESP32 demo controller.
+Browser/Android default to server computation. Desktop defaults to local computation; **Tính toán mô phỏng** also offers the server. Inputs remain local in local mode and are uploaded in server mode. An explicit admin link can mirror a model run to one registered Wokwi/ESP32 demo controller.
 
 ## Fleet deployment choices
 
@@ -69,9 +88,9 @@ Use **traffic_policy.pt** (TorchScript) or **traffic_policy.onnx** from the upda
 
 The current camera contract uses **2*C + 5*G** raw inputs: camera classes in signal-ID order, then the same cameras' queue ages, followed by phase/phase age/Tr remaining/Tg remaining/time since green for each group. Eight cameras and four groups use 36 inputs. The adapter supplies the native action mask and preserves inactive timer `-1` and completed-clearance marker `0`. Selection happens after the complete Tg → yellow → Tr pipeline; Hold is forbidden during late selection. Models normalize their own inputs. Legacy two-group, 28-feature exports remain supported.
 
-Camera age now measures **continuous nonempty queue time**: `none → short` starts it, short/moderate/long changes preserve it, and returning to `none` makes it zero. Signal phase changes do not reset a nonempty camera's clock. Every camera has an independent clock, advanced only by simulated time; inference latency does not add time. This replaces the earlier age-since-every-class-change behavior. Existing camera weight files can still load, but older policies trained against class-change ages should be re-evaluated with the updated measurement.
+Camera age follows the Native training contract: **time since the last class change**, including the `none` class. Every transition between none/short/moderate/long resets that camera's clock; a signal phase change alone does not. Every camera has an independent clock, advanced only by simulated time; inference latency does not add time. The integration does not substitute continuous occupied time for this model input.
 
-The viewer shows each camera's class, continuous queue age and queue start time. Frames and exported history include `cameras` and `cameraQueueAgeRule: "continuous_nonempty_v1"`; an empty camera has `queueAge: 0` and `queueStartedAt: null`. These measurements come directly from the same native tracker that constructs policy inputs.
+The viewer shows each camera's class, class age and last class-change time. Frames and exported history include `cameras`, `cameraQueueAgeRule: "class_age_v1"`, `queueAge` and `queueChangedAt`. These measurements come directly from the same Native tracker that constructs policy inputs. The build runs a regression check covering all class transitions, stable empty periods, phase changes and independent camera clocks before staging the engine.
 
 New exports embed a schema-1 deployment contract in TorchScript or ONNX. The app restores its controller timing, thresholds, decision interval, group order and open-junction cleanup settings. The form displays the effective settings and the new architecture version after loading. An optional JSON sidecar must agree with the embedded contract. The new trainer's `model_meta.json` wrapper is accepted and its inner deployment contract is validated; older normalization-only `model_meta.json` files remain informational. Normalization executes inside the exported model and is never applied twice.
 

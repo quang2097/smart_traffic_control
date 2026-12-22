@@ -10,7 +10,7 @@ type Run = { id: string; policy: string | null; state: State };
 export async function fleetApi(path: string, body?: unknown) {
   const r = await request(path, body);
   if (r.status < 200 || r.status >= 300)
-    throw new Error(r.data?.message || "Không kết nối được máy chủ.");
+    throw Object.assign(new Error(r.data?.message || "Không kết nối được máy chủ."), { status: r.status });
   return r.data;
 }
 export function mountSimulationFleet(
@@ -181,8 +181,8 @@ export function mountSimulationFleet(
       } else if (button.id === "fleet-link") {
         const run = context.run(),
           devices = [...el<HTMLSelectElement>("fleet-devices").selectedOptions];
-        if (!run?.policy || devices.length !== 1)
-          throw new Error("Nạp một model và chọn đúng một thiết bị.");
+        if (!run || run.state.done || devices.length !== 1)
+          throw new Error("Nạp một mô phỏng đang hoạt động và chọn đúng một thiết bị.");
         await unlink();
         const result = await linkRun(
           run,
@@ -279,7 +279,7 @@ export function mountSimulationFleet(
   });
   drawMapping();
   void refresh().catch(error => status(error.message));
-  const refreshTimer = setInterval(() => { if (panel.open && !busy && !document.hidden) void refresh().catch(error => status(error.message)); }, 15000);
+  const refreshTimer = setInterval(() => { if (panel.open && !busy && !document.hidden && !panel.closest('[hidden]')) void refresh().catch(error => status(error.message)); }, 15000);
   const timer = setInterval(() => {
     const run = context.run(),
       playing = context.playing();

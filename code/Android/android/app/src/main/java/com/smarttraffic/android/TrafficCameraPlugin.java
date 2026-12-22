@@ -32,9 +32,9 @@ public class TrafficCameraPlugin extends Plugin {
     }
     @PluginMethod public void saveDemoFile(PluginCall call) {
         String name=call.getString("name", ""), data=call.getString("data", "");
-        if (!(name.equals("traffic-classification.png") || name.equals("traffic-demo.json") || name.equals("traffic-simulation.json")) || data.length()>12*1024*1024) { call.reject("Invalid demo export"); return; }
+        if (!(name.equals("traffic-classification.png") || name.equals("traffic-demo.json") || name.equals("traffic-simulation.json") || name.equals("traffic-comparison.json") || name.equals("sketch.ino") || name.equals("StrictController.h") || name.equals("MirrorController.h") || name.equals("diagram.json") || name.equals("libraries.txt")) || data.length()>12*1024*1024) { call.reject("Invalid demo export"); return; }
         Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType(name.endsWith(".png")?"image/png":"application/json");
+        intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType(name.endsWith(".png")?"image/png":name.endsWith(".json")?"application/json":"text/plain");
         intent.putExtra(Intent.EXTRA_TITLE,name);
         startActivityForResult(call,intent,"saveDemoResult");
     }

@@ -137,11 +137,11 @@ export function embeddedMirrorAdmin() {
       if (
         !session ||
         session.owner !== res.locals.actor.id ||
-        !session.policy ||
+        !validMirrorFrame(session.state) ||
         groups.some((g) => g >= session.state.group_count)
       ) {
         res.status(404).json({
-          message: "Choose your running model simulation with valid groups.",
+          message: "Choose your simulation with valid signal groups.",
         });
         return;
       }

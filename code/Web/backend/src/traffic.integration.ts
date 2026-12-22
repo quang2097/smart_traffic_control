@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { app } from './app.js';
 import { pool } from './db.js';
 import { digest, newToken } from './security.js';
+import { bindMirror, publishMirror, mirrorPacket, rememberMirrorCredential, cachedMirrorCredential } from './simulation-mirror.js';
 
 test('traffic plans persist, enforce permissions and reject stale writes', async () => {
   const ids: string[] = [], intersections: string[] = [];
@@ -44,6 +45,28 @@ test('traffic plans persist, enforce permissions and reject stale writes', async
     assert.equal(history.changes[0].configuration.mode, 'automatic');
     assert.equal((await request(`intersections/${randomUUID()}/configure`, cookies.admin, plan)).status, 404);
     assert.equal((await request('intersections/bad/history', cookies.user)).status, 400);
+    const removal = await request('intersections', cookies.admin, { name: 'Delete fixture', location: 'Test-only junction' });
+    const victim = (await removal.json()).intersection; intersections.push(victim.id);
+    const deviceId = randomUUID(), linkId = randomUUID(), runId = randomUUID(), deviceToken = newToken();
+    await pool.query("INSERT INTO embedded_devices(id,intersection_id,name,token_hash,controller_mode) VALUES($1,$2,'Delete fixture board',$3,'simulation_mirror')", [deviceId, victim.id, digest(deviceToken)]);
+    await pool.query("INSERT INTO embedded_simulation_links(device_id,id,run_id,actor_id,source,groups) VALUES($1,$2,$3,$4,'client',$5)", [deviceId, linkId, runId, ids[0], [0]]);
+    bindMirror({ device_id: deviceId, id: linkId, run_id: runId, actor_id: ids[0], source: 'client', groups: [0] });
+    const observation = Array(28).fill(0); observation[4] = 2;
+    publishMirror(linkId, runId, { group_count: 2, time: 1, done: false, observation }, true);
+    rememberMirrorCredential(deviceId, digest(deviceToken), linkId);
+    assert.deepEqual(mirrorPacket(deviceId, linkId).snapshot?.phases, [2,0,0,0]);
+    const deletion = `intersections/${victim.id}/delete`;
+    assert.equal((await request(deletion, cookies.user, { version: victim.version })).status, 403);
+    assert.equal((await request('intersections/bad/delete', cookies.admin, { version: 1 })).status, 400);
+    assert.equal((await request(deletion, cookies.admin, {})).status, 400);
+    assert.equal((await request(deletion, cookies.admin, { version: victim.version + 1 })).status, 409);
+    assert.equal((await request(deletion, cookies.admin, { version: victim.version })).status, 200);
+    assert.equal((await request(deletion, cookies.admin, { version: victim.version })).status, 404);
+    assert.equal((await request(`intersections/${victim.id}/history`, cookies.user)).status, 404);
+    assert.equal((await pool.query('SELECT 1 FROM embedded_devices WHERE id=$1', [deviceId])).rowCount, 0);
+    assert.equal((await pool.query('SELECT 1 FROM embedded_simulation_links WHERE device_id=$1', [deviceId])).rowCount, 0);
+    assert.equal(cachedMirrorCredential(deviceId, digest(deviceToken)), null);
+    assert.equal(mirrorPacket(deviceId, linkId).snapshot, null, 'Junction removal revokes the live mirror immediately');
     await pool.query('UPDATE users SET active=false WHERE id=$1', [ids[0]]);
     assert.equal((await request(path, cookies.admin, { ...plan, version: 2 })).status, 401);
   } finally {

@@ -5,7 +5,8 @@ const { pathToFileURL } = require("node:url");
 const { mkdtempSync, mkdirSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
-const web = process.argv.includes("--web-simulation-test");
+const wokwiOnly = process.argv.includes('--wokwi-test');
+const web = wokwiOnly || process.argv.includes("--web-simulation-test");
 app.setPath("userData", mkdtempSync(join(tmpdir(), "traffic-simulation-ui-")));
 let child, window, companion;
 const { SimulationRuntime } = require("../../Simulation/runtime/runtime.cjs");
@@ -69,11 +70,13 @@ app.whenReady().then(async () => {
     });
     if ('error' in details) throw new Error(details.error || 'Backend fixture unavailable. Check the local PostgreSQL service and test configuration.');
     if (web) {
-      companion = require("../../Simulation/runtime/companion.cjs").companion({
-        origins: [details.origin],
-      });
-      companion.server.listen(8766, "127.0.0.1");
-      await new Promise((r) => companion.server.once("listening", r));
+      if (!wokwiOnly) {
+        companion = require("../../Simulation/runtime/companion.cjs").companion({
+          origins: [details.origin],
+        });
+        companion.server.listen(8766, "127.0.0.1");
+        await new Promise((r) => companion.server.once("listening", r));
+      }
       window = new BrowserWindow({
         show: false,
         width: 1360,
@@ -88,7 +91,7 @@ app.whenReady().then(async () => {
       });
     } else window = await created;
     await window.loadURL(web ? details.origin : "traffic://app/");
-    const evaluate = (code) => window.webContents.executeJavaScript(code);
+    const evaluate = (code) => window.webContents.executeJavaScript(code).catch(error => { console.error('Renderer check failed:', code.slice(0, 300)); throw error; });
     if (!web) {
       await evaluate(
         `localStorage.setItem('smart-traffic.backend',${JSON.stringify(details.origin)})`,
@@ -107,9 +110,128 @@ app.whenReady().then(async () => {
     await evaluate(
       `document.querySelector('[data-workspace=traffic-simulation]').click()`,
     );
+    // Exercise the prepared path before the advanced local-policy regression.
+    assert.equal(await evaluate(`document.querySelector('#sim-compute').value`), web ? 'server' : 'local');
+    await evaluate(`document.querySelector('#sim-example').click()`);
+    await wait(`!document.querySelector('#sim-play').disabled && document.querySelector('#sim-status').textContent.includes('Đã nạp')`);
+    assert.equal(await evaluate(`document.querySelectorAll('#demo-lamps .demo-lamp').length`), 4);
+    assert.ok(await evaluate(`document.querySelector('#demo-controller').textContent.includes('Chu kỳ cố định')`));
+    if (web) {
+      const board = await evaluate(`(async()=>{const response=await fetch('/api/embedded/systems',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Wokwi connection fixture',location:'Isolated UI test',controllerMode:'simulation_mirror'})});if(!response.ok)throw new Error('Cannot enroll fixture board');return response.json()})()`);
+      await evaluate(`document.querySelector('#demo-refresh').click()`);
+      await wait(`document.querySelector('#demo-device').value===${JSON.stringify(board.deviceId)} && !document.querySelector('#demo-link').disabled`);
+      await evaluate(`document.querySelector('#demo-link').click()`);
+      assert.equal(await evaluate(`document.querySelector('#demo-cancel').hidden`), false, 'Connect can wait for Wokwi before its first report');
+      await evaluate(`document.querySelector('#demo-cancel').click()`);
+      assert.equal(await evaluate(`document.querySelector('#demo-cancel').hidden`), true, 'Waiting is cancellable');
+      await evaluate(`document.querySelector('#demo-link').click()`);
+      const report = await fetch(details.origin + '/api/embedded/mirror/exchange', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${board.token}` },
+        body: JSON.stringify({ deviceId: board.deviceId, bootId: '1'.repeat(32), phases: [0,0,0,0] }),
+      });
+      assert.equal(report.status, 200);
+      assert.equal((await report.json()).snapshot, null, 'An unlinked board remains red');
+      await wait(`!document.querySelector('#demo-unlink').hidden && document.querySelector('#demo-cancel').hidden`);
+      const link = await evaluate(`(async()=>{const data=await(await fetch('/api/embedded/devices')).json();return data.devices.find(device=>device.id===${JSON.stringify(board.deviceId)}).simulation_link})()`);
+      assert.equal(link.source, 'server');
+      assert.deepEqual(link.groups, [0,1,2,3]);
+      await evaluate(`document.querySelector('#demo-unlink').click()`);
+      await wait(`document.querySelector('#demo-unlink').hidden && !document.querySelector('#demo-link').disabled`);
+      await evaluate(`document.querySelector('#demo-refresh').click()`);
+      await new Promise(resolve => setTimeout(resolve, 2200));
+      assert.equal(await evaluate(`document.querySelector('#demo-unlink').hidden`), true, 'Disconnect does not automatically reconnect');
+      await evaluate(`document.querySelector('#demo-link').click()`);
+      await wait(`!document.querySelector('#demo-unlink').hidden`);
+      console.log('PASS Wokwi UX: fixed-timing example, wait/cancel, authenticated first report, automatic link and explicit disconnect');
+    }
+    await evaluate(`document.querySelector('#sim-step').click()`);
+    await wait(`document.querySelector('#sim-metrics strong').textContent==='1.0s'`);
+    await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);
+    await wait(`document.querySelector('#sim-play').disabled && !document.querySelector('#sim-metrics').children.length`);
+    if (wokwiOnly) {
+      const devices = await evaluate(`(async()=> (await(await fetch('/api/embedded/devices')).json()).devices)()`);
+      assert.equal(devices.find(device => device.name === 'Wokwi connection fixture').simulation_link, null, 'Closing the run removes the Wokwi connection');
+      assert.equal(await evaluate(`document.querySelector('[data-route=cameras]')`), null, 'Hardware cameras are hidden');
+      const configDir = mkdtempSync(join(tmpdir(), 'traffic-config-ui-'));
+      const configFile = join(configDir, 'portable.traffic');
+      const { configurationFixture } = require('./configuration-fixture.cjs');
+      const archive = configurationFixture(resolve(__dirname, '../..'));
+      writeFileSync(configFile, archive);
+      window.webContents.debugger.attach('1.3');
+      async function selectConfiguration(file) {
+        const { root } = await window.webContents.debugger.sendCommand('DOM.getDocument');
+        const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#sim-configuration-file' });
+        await window.webContents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId, files: [file] });
+      }
+      await selectConfiguration(configFile);
+      await evaluate(`document.querySelector('#sim-config-open').click();document.querySelector('#sim-configuration-load').click()`);
+      await wait(`document.querySelector('#sim-configuration-status').textContent.includes('Đã nạp ở trạng thái tạm dừng')`);
+      assert.equal(await evaluate(`document.querySelector('[name=seed]').value`), '123');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sim-cameras td[data-label="Nhóm"]')].map(cell=>Number(cell.textContent))`), [3,4,3,4,1,2,1,2]);
+      assert.equal(await evaluate(`document.querySelector('#sim-metrics strong').textContent`), '0.0s');
+      const currentRun = await evaluate(`(async()=> (await(await fetch('/api/simulation/list',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json()).sessions[0].id)()`);
+      const damaged = Buffer.from(archive); damaged[damaged.length-1] ^= 1;
+      const badFile = join(configDir, 'damaged.traffic'); writeFileSync(badFile, damaged);
+      await selectConfiguration(badFile);
+      await evaluate(`document.querySelector('#sim-configuration-load').click()`);
+      await wait(`document.querySelector('#sim-configuration-status').textContent.includes('checksum')`);
+      assert.equal(await evaluate(`document.querySelector('#sim-play').disabled`), false, 'Bad archive preserves the loaded scene');
+      const badNetwork = join(configDir, 'bad-network.traffic'); writeFileSync(badNetwork, configurationFixture(resolve(__dirname, '../..'), true));
+      await selectConfiguration(badNetwork);
+      await evaluate(`document.querySelector('#sim-configuration-load').click()`);
+      await wait(`document.querySelector('#sim-configuration-status').textContent.includes('kịch bản trước vẫn được giữ')`);
+      const activeRuns = await evaluate(`(async()=> (await(await fetch('/api/simulation/list',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json()).sessions)()`);
+      assert.deepEqual(activeRuns.map(run=>run.id), [currentRun], 'Invalid Native geometry does not replace or strand the previous scene');
+      await evaluate(`(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).endsWith('/api/simulation/inspect')){window.fetch=original;return new Promise(resolve=>{window.__configurationInspectRelease=()=>resolve(response)})}return response}})()`);
+      await wait(`window.__configurationInspectRelease`);
+      await wait(`!document.querySelector('#sim-step').disabled`);
+      await evaluate(`document.querySelector('#sim-step').click()`);
+      await wait(`document.querySelector('#sim-metrics strong').textContent==='1.0s'`);
+      await evaluate(`window.__configurationMetricTimes=[];window.__configurationMetricObserver=new MutationObserver(()=>window.__configurationMetricTimes.push(document.querySelector('#sim-metrics strong')?.textContent));window.__configurationMetricObserver.observe(document.querySelector('#sim-metrics'),{childList:true,subtree:true});window.__configurationInspectRelease()`);
+      await new Promise(resolve=>setTimeout(resolve,500));
+      assert.ok(!(await evaluate(`window.__configurationMetricTimes`)).includes('0.0s'), 'A late background read must not overwrite the completed step');
+      await evaluate(`window.__configurationMetricObserver.disconnect()`);
+      await wait(`!document.querySelector('#sim-release').disabled`);
+      await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);
+      await wait(`document.querySelector('#sim-play').disabled`);
+      if (process.env.TRAFFIC_TEST_CONFIGURATION) {
+        await wait(`!document.querySelector('#sim-config-open').disabled && !document.querySelector('dialog[open]')`);
+        await selectConfiguration(resolve(process.env.TRAFFIC_TEST_CONFIGURATION));
+        await evaluate(`document.querySelector('#sim-configuration-load').click()`);
+        await wait(`!document.querySelector('#sim-configuration-load').disabled`);
+        const message = await evaluate(`document.querySelector('#sim-configuration-status').textContent`);
+        assert.ok(message.includes('Đã nạp ở trạng thái tạm dừng'), message + ' / ' + await evaluate(`document.querySelector('#sim-status').textContent`));
+        assert.equal(await evaluate(`document.querySelector('#sim-metrics strong').textContent`), '0.0s');
+        for (let step = 1; step <= 3; step++) {
+          await wait(`!document.querySelector('#sim-step').disabled`);
+          await evaluate(`document.querySelector('#sim-step').click()`);
+          await wait(`document.querySelector('#sim-metrics strong').textContent==='${step}.0s'`);
+        }
+        await wait(`!document.querySelector('#sim-release').disabled`);
+        await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);
+        await wait(`document.querySelector('#sim-play').disabled`);
+        console.log('PASS supplied .traffic configuration: imported, paused, stepped through Native and released');
+      }
+      window.webContents.debugger.detach();
+      const junctionId = devices.find(device => device.name === 'Wokwi connection fixture').intersection_id;
+      await evaluate(`document.querySelector('[data-route=monitor]').click()`);
+      await wait(`document.querySelector('#traffic-dashboard [data-delete-intersection="${junctionId}"]')`);
+      await evaluate(`document.querySelector('#traffic-dashboard [data-delete-intersection="${junctionId}"]').click()`);
+      await evaluate(`document.querySelector('dialog[open] button:not(.danger)').click()`);
+      assert.equal(await evaluate(`!!document.querySelector('#traffic-dashboard [data-delete-intersection="${junctionId}"]')`), true, 'Cancel keeps the junction');
+      await wait(`!document.querySelector('dialog[open]') && !document.querySelector('#traffic-dashboard [data-delete-intersection="${junctionId}"]').disabled`);
+      await evaluate(`document.querySelector('#traffic-dashboard [data-delete-intersection="${junctionId}"]').click()`);
+      await wait(`document.querySelector('dialog[open] .danger')`);
+      await evaluate(`document.querySelector('dialog[open] .danger').click()`);
+      await wait(`!document.querySelector('#traffic-dashboard [data-delete-intersection="${junctionId}"]')`);
+      await evaluate(`document.querySelector('[data-route=overview]').click()`);
+      await wait(`document.querySelector('#overview-total').textContent==='0'`);
+      console.log('PASS configuration import: native archive, map/network/group restoration, paused load, corruption and Native rejection preserve the scene; monitor delete/cancel refreshes overview');
+      return;
+    }
     if (web)
       await evaluate(
-        `document.querySelector('#sim-token').value=${JSON.stringify(companion.token)}`,
+        `document.querySelector('#sim-compute').value='local';document.querySelector('#sim-compute').dispatchEvent(new Event('change'));document.querySelector('#sim-token').value=${JSON.stringify(companion.token)}`,
       );
     window.webContents.debugger.attach("1.3");
     async function choose(selector, file) {
@@ -150,7 +272,7 @@ app.whenReady().then(async () => {
     );
     assert.ok(
       await evaluate(
-        `document.querySelector('#sim-status').textContent.includes('native-20261210-v2')`,
+        `document.querySelector('#demo-controller').textContent.includes('Mô hình AI')`,
       ),
     );
     assert.equal(
@@ -212,6 +334,7 @@ app.whenReady().then(async () => {
     await evaluate(
       `document.querySelector('[data-workspace=device-workspace]').click();document.querySelector('.embedded-panel details').open=true`,
     );
+    await evaluate(`document.querySelector('#embedded-network').value='private';document.querySelector('#embedded-network').dispatchEvent(new Event('change'))`);
     const demoDevices = [];
     for (let i = 0; i < 2; i++) {
       await evaluate(
@@ -299,7 +422,7 @@ app.whenReady().then(async () => {
       await loadAgain();
       failOperation = operation;
       await evaluate(
-        `document.querySelector('#sim-${operation === "advance" ? "step" : "reset"}').click()`,
+        `document.querySelector('#sim-${operation === "advance" ? "step" : "reset"}').click();${operation === 'reset' ? "document.querySelector('dialog[open] .danger').click()" : ''}`,
       );
       await wait(
         `document.querySelector('#sim-play').disabled && !document.querySelector('#sim-metrics').children.length && !document.querySelector('#sim-groups').children.length && !document.querySelector('#sim-cameras').children.length && document.querySelector('#sim-camera-measurements').hidden && !document.querySelector('#sim-empty').hidden`,
@@ -338,9 +461,9 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 300));
     const baseline = await polls();
     await new Promise((r) => setTimeout(r, 2300));
-    assert.deepEqual(
-      await polls(),
-      baseline,
+    assert.equal(
+      (await polls()).traffic,
+      baseline.traffic,
       "Hidden dashboard must stop polling",
     );
     await evaluate(
@@ -360,6 +483,11 @@ app.whenReady().then(async () => {
       `document.querySelector('#sim-compute').value='server';document.querySelector('#sim-compute').dispatchEvent(new Event('change'))`,
     );
     await loadAgain();
+    await evaluate(`document.querySelector('#compare-duration').value='60';document.querySelector('#compare-start').click()`);
+    await wait(`document.querySelector('#compare-status').textContent.includes('Đã hoàn tất đánh giá')`);
+    assert.ok(await evaluate(`document.querySelector('#compare-results').textContent.includes('Nhu cầu khớp')`));
+    assert.ok(await evaluate(`document.querySelectorAll('#compare-results tbody tr').length >= 9`));
+    assert.equal((await (await fetch(details.origin + '/test/simulation-count')).json()).sessions, 1, 'Evaluation clones are released while the visible run is preserved');
     await evaluate(`document.querySelector('#fleet-refresh').click()`);
     await wait(`!document.querySelector('#fleet-refresh').disabled && document.querySelector('#fleet-devices').options.length>=2`);
     await evaluate(

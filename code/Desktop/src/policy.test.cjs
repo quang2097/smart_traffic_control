@@ -2,6 +2,16 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { validateRequest, assetPath, validateCameraMediaPath } = require('./policy.cjs');
+
+test('prepared example and maintained firmware files use explicit read-only bridge routes', () => {
+  const base = 'http://localhost:3000';
+  for (const route of ['/api/simulation/example', ...['sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].map(name => '/api/embedded/template/' + name)]) {
+    assert.equal(validateRequest(base, route).payload, undefined);
+    assert.throws(() => validateRequest(base, route, {}));
+  }
+  assert.ok(validateRequest(base, '/api/simulation/example-check', {}));
+  assert.throws(() => validateRequest(base, '/api/embedded/template/.env'));
+});
 test('native bridge confines calls to known API endpoints and root backend addresses', () => {
   assert.equal(validateRequest('http://localhost:3000', '/api/auth/login', { email: 'operator@example.com' }).url, 'http://localhost:3000/api/auth/login');
   assert.equal(validateRequest('https://traffic.example.com', '/api/traffic/intersections/abcd-1234/history').payload, undefined);
@@ -19,6 +29,13 @@ test('ESP32 management paths preserve the native request allowlist and read-only
   assert.ok(validateRequest(base,'/api/embedded/devices/abcd-1234/history'));
   assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/history',{}));
   assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/delete',{}));
+});
+
+test('junction removal is an explicit request without widening the native API allowlist', () => {
+  const base = 'http://localhost:3000', route = '/api/traffic/intersections/abcd-1234/delete';
+  assert.equal(validateRequest(base, route, { version: 1 }).payload, '{"version":1}');
+  assert.throws(() => validateRequest(base, route));
+  assert.throws(() => validateRequest(base, '/api/traffic/intersections/delete-all', {}));
 });
 test('packaged asset handler rejects encoded traversal', () => {
   const root = path.resolve('ui');
