@@ -4,11 +4,15 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { pool } from "../db.js";
 import { hashPassword } from "../security.js";
+import { browserSecurityHeaders } from '../security-headers.js';
 const id = randomUUID(),
   email = `simulation-${id}@example.com`,
   password = "Simulation fixture password!";
 const gateway = express(),
   server = createServer(gateway);
+// Server-backed website tests use the same page policy as localhost:3000.
+// The other fixture modes exercise the Vite/local-companion and IPC clients.
+if (process.env.SIMULATION_UI_SERVED_WEB === '1') gateway.use(browserSecurityHeaders);
 const polls = { traffic: 0, devices: 0 };
 gateway.use((req, _res, next) => {
   if (req.path === "/api/traffic/intersections") polls.traffic++;

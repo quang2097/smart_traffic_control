@@ -9,7 +9,7 @@ import express, {
 import { randomInt, randomUUID } from "node:crypto";
 import { fileURLToPath } from 'node:url';
 import cors from "cors";
-import helmet from "helmet";
+import { browserSecurityHeaders } from './security-headers.js';
 import { rateLimit } from "express-rate-limit";
 import nodemailer from "nodemailer";
 import { pool } from "./db.js";
@@ -67,7 +67,7 @@ function sessionToken(req: Request, name = cookieName) {
 }
 export const app = express();
 app.disable("x-powered-by");
-app.use(helmet());
+app.use(browserSecurityHeaders);
 app.use(cors({ origin: [...origins], credentials: true }));
 
 // The Vite frontend owns the login page during local development.

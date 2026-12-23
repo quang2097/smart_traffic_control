@@ -9,6 +9,8 @@ The importer reads the actual `TRAFFIC_SETUP` version 1 archive used by `Traffic
 
 Corrupt or unsupported files are rejected. Native geometry/model validation must succeed before the current run is replaced; an unsuccessful import preserves the current scenario.
 
+The import panel displays the underlying failure directly. The served website's image policy allows the temporary `blob:` URL used to decode an imported PNG; this is required on `localhost:3000` as well as the Vite development page. After updating this server policy, restart the backend and reload the page.
+
 If a configuration from a newer Traffic Lab build reports **Invalid node network**, update the initialized submodule and rebuild the engine with `npm --prefix Simulation run build`. Restart the backend or local companion, then import again. `Start-Demo.ps1` checks the complete Native source fingerprint and rebuilds outdated engines automatically. Road networks are passed through with their version and arrival-removal settings intact.
 
 ## Restored content

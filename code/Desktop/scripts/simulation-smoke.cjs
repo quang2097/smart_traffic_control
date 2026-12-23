@@ -1,8 +1,8 @@
 const { app, BrowserWindow } = require("electron");
 const { fork } = require("node:child_process");
-const { resolve, join } = require("node:path");
+const { resolve, join, basename } = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { mkdtempSync, mkdirSync, writeFileSync } = require("node:fs");
+const { mkdtempSync, mkdirSync, writeFileSync, readdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
 const wokwiOnly = process.argv.includes('--wokwi-test');
@@ -60,7 +60,7 @@ app.whenReady().then(async () => {
         pathToFileURL(resolve(backend, "node_modules/tsx/dist/loader.mjs"))
           .href,
       ],
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", SIMULATION_UI_SERVED_WEB: wokwiOnly ? '1' : '' },
       silent: true,
     });
     child.stderr.on("data", (d) => process.stderr.write(d));
@@ -179,7 +179,8 @@ app.whenReady().then(async () => {
       const badNetwork = join(configDir, 'bad-network.traffic'); writeFileSync(badNetwork, configurationFixture(resolve(__dirname, '../..'), true));
       await selectConfiguration(badNetwork);
       await evaluate(`document.querySelector('#sim-configuration-load').click()`);
-      await wait(`document.querySelector('#sim-configuration-status').textContent.includes('kịch bản trước vẫn được giữ')`);
+      await wait(`document.querySelector('#sim-configuration-status').textContent.includes('Kịch bản trước vẫn được giữ')`);
+      assert.ok(await evaluate(`document.querySelector('#sim-configuration-status').textContent.startsWith(document.querySelector('#sim-status').textContent)`), 'The import panel shows the actual Native error');
       const activeRuns = await evaluate(`(async()=> (await(await fetch('/api/simulation/list',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json()).sessions)()`);
       assert.deepEqual(activeRuns.map(run=>run.id), [currentRun], 'Invalid Native geometry does not replace or strand the previous scene');
       await evaluate(`(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).endsWith('/api/simulation/inspect')){window.fetch=original;return new Promise(resolve=>{window.__configurationInspectRelease=()=>resolve(response)})}return response}})()`);
@@ -194,9 +195,12 @@ app.whenReady().then(async () => {
       await wait(`!document.querySelector('#sim-release').disabled`);
       await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);
       await wait(`document.querySelector('#sim-play').disabled`);
-      if (process.env.TRAFFIC_TEST_CONFIGURATION) {
+      const configurationsDirectory = resolve(__dirname, '../../../submodule/Traffic_Simulation/configs');
+      const configurations = process.env.TRAFFIC_TEST_CONFIGURATION ? [resolve(process.env.TRAFFIC_TEST_CONFIGURATION)] : readdirSync(configurationsDirectory).filter(file => file.endsWith('.traffic')).map(file => join(configurationsDirectory, file));
+      assert.ok(configurations.length, 'Submodule configuration fixtures must be present');
+      for (const configuration of configurations) {
         await wait(`!document.querySelector('#sim-config-open').disabled && !document.querySelector('dialog[open]')`);
-        await selectConfiguration(resolve(process.env.TRAFFIC_TEST_CONFIGURATION));
+        await selectConfiguration(configuration);
         await evaluate(`document.querySelector('#sim-configuration-load').click()`);
         await wait(`!document.querySelector('#sim-configuration-load').disabled`);
         const message = await evaluate(`document.querySelector('#sim-configuration-status').textContent`);
@@ -210,7 +214,7 @@ app.whenReady().then(async () => {
         await wait(`!document.querySelector('#sim-release').disabled`);
         await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);
         await wait(`document.querySelector('#sim-play').disabled`);
-        console.log('PASS supplied .traffic configuration: imported, paused, stepped through Native and released');
+        console.log(`PASS ${basename(configuration)}: imported with served page security headers, paused, stepped through Native and released`);
       }
       window.webContents.debugger.detach();
       const junctionId = devices.find(device => device.name === 'Wokwi connection fixture').intersection_id;

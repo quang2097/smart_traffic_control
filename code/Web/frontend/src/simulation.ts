@@ -714,7 +714,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       const example = await fleetApi('/api/simulation/example');
       if (disposed) return;
       const loaded = await loadSimulation(example.input);
-      if (!loaded || disposed) { if (!disposed) el('sim-example-status').textContent = 'Chưa nạp được ví dụ. Xem thông báo mô phỏng và kiểm tra runtime trên máy đã chọn.'; return; }
+      if (!loaded.ok || disposed) { if (!disposed && !loaded.ok) el('sim-example-status').textContent = loaded.message; return; }
       el('sim-example-status').textContent = example.scenario.policyReview
         ? `Kịch bản ${example.scenario.version} · mô hình được duyệt ${example.scenario.policyReview.reviewedAt}. Hiệu quả được đo trong bảng so sánh.`
         : `Kịch bản ${example.scenario.version} · chu kỳ cố định. Chưa cài mô hình đã duyệt; nạp mô hình riêng trong Thiết lập nâng cao để thử AI.`;
@@ -726,12 +726,13 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     if (!el<HTMLInputElement>('sim-configuration-file').files?.length) el<HTMLInputElement>('sim-configuration-file').click();
     else el<HTMLButtonElement>('sim-configuration-load').focus();
   };
-  el('sim-configuration-file').onchange = () => { el('sim-configuration-status').textContent = ''; controls(); };
+  el('sim-configuration-file').onchange = () => { el('sim-configuration-status').textContent = ''; el('sim-configuration-status').classList.remove('traffic-error'); controls(); };
   el('sim-configuration-load').onclick = async () => {
     const source = el<HTMLInputElement>('sim-configuration-file').files?.[0];
     if (!source || busy || configurationLoading || comparison.busy()) return;
     configurationLoading = true; controls();
     el('sim-configuration-status').textContent = 'Đang kiểm tra tệp cấu hình…';
+    el('sim-configuration-status').classList.remove('traffic-error');
     try {
       if (!source.name.toLowerCase().endsWith('.traffic') || source.size > maximumConfigurationBytes) throw new Error('Chọn tệp .traffic tối đa 128 MB.');
       const imported = readTrafficConfiguration(await source.arrayBuffer(), el<HTMLInputElement>('sim-configuration-policy').checked);
@@ -746,16 +747,23 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (imported.policy) input.policy = await asset(imported.policy.name, imported.policy.bytes);
       if (imported.metadata) input.metadata = await asset(imported.metadata.name, imported.metadata.bytes);
       if (disposed) return;
+      const previousId = run?.id;
       const loaded = await loadSimulation(input);
-      if (!loaded || disposed) { if (!disposed) el('sim-configuration-status').textContent = 'Chưa nạp được cấu hình. Kiểm tra thông báo mô phỏng; kịch bản trước vẫn được giữ.'; return; }
+      if (disposed) return;
+      if (!loaded.ok) {
+        el('sim-configuration-status').textContent = `${loaded.message}${previousId && run?.id === previousId ? ' Kịch bản trước vẫn được giữ.' : ''}`;
+        el('sim-configuration-status').classList.add('traffic-error');
+        return;
+      }
       const summary = imported.summary;
       el('sim-configuration-status').textContent = `${source.name} · ${imported.map.width} × ${imported.map.height} · ${summary.nodes} nút · ${summary.roads} liên kết đường · ${summary.lights} đèn${summary.groups === undefined ? '' : ` · ${summary.groups} nhóm`}. Đã nạp ở trạng thái tạm dừng.${imported.requestedPolicy && !imported.policy ? ' Chỉ nạp bố cục và chu kỳ cố định; mô hình không được nạp.' : ''}`;
       el('sim-example-status').textContent = `Cấu hình đang dùng: ${source.name}`;
-    } catch (error) { if (!disposed) el('sim-configuration-status').textContent = (error as Error).message; }
+    } catch (error) { if (!disposed) { el('sim-configuration-status').textContent = (error as Error).message; el('sim-configuration-status').classList.add('traffic-error'); } }
     finally { configurationLoading = false; if (!disposed) controls(); }
   };
-  async function loadSimulation(example?: ExampleInput) {
-    if (busy || comparison.busy()) return;
+  async function loadSimulation(example?: ExampleInput): Promise<{ ok: true } | { ok: false; message: string }> {
+    const cancelled = { ok: false as const, message: 'Đã hủy nạp mô phỏng.' };
+    if (busy || comparison.busy()) return { ok: false, message: 'Đợi thao tác hiện tại hoàn tất rồi nạp lại.' };
     pause();
     busy = true;
     controls();
@@ -808,7 +816,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       const pixels = context.getImageData(0, 0, display.width, display.height);
       displayMapPixels(pixels.data);
       context.putImageData(pixels, 0, 0);
-      if (disposed || current !== generation) return;
+      if (disposed || current !== generation) return cancelled;
       creation = call("create", {
         map,
         nodes,
@@ -821,11 +829,11 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (disposed || current !== generation) {
         URL.revokeObjectURL(url);
         void call("release", { id: next.id }).catch(() => {});
-        return;
+        return cancelled;
       }
       // Keep the current scenario intact until the replacement is valid and ready.
       if (run) await call("release", { id: run.id }).catch(() => {});
-      if (disposed || current !== generation) { void call("release", { id: next.id }).catch(() => {}); return; }
+      if (disposed || current !== generation) { void call("release", { id: next.id }).catch(() => {}); return cancelled; }
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       imageUrl = url;
       image = display;
@@ -848,11 +856,13 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       report(
         `Đã nạp · ${next.policy ? "Mô hình AI" : "Chu kỳ cố định"} · nhấn Phát để bắt đầu.`,
       );
-      return true;
+      return { ok: true };
     } catch (error) {
-      if (disposed || current !== generation) return;
-      report((error as Error).message, true);
+      if (disposed || current !== generation) return cancelled;
+      const message = (error as Error).message;
+      report(message, true);
       if (!run) unavailable();
+      return { ok: false, message };
     } finally {
       creation = undefined;
       if (pendingUrl && pendingUrl !== imageUrl)
