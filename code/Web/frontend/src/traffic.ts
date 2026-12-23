@@ -87,7 +87,7 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
   function draw() {
     const drafts = new Map([...list.querySelectorAll<HTMLFormElement>('form[data-dirty=true]')].map(form => [form.dataset.configure!, { version: form.dataset.version!, values: [...new FormData(form).entries()] }]));
     const expanded = new Set([...list.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail => detail.closest<HTMLElement>('[data-id]')!.dataset.id));
-    list.innerHTML = rows.length ? rows.map(row => `<article class="intersection-card" data-id="${row.id}"><div class="intersection-title"><div><h3>${escape(row.name)}</h3><p>${escape(row.location)}</p></div><span class="role">${modes[row.mode]}</span><button type="button" class="favorite-button" data-favorite="${row.id}" aria-label="Đánh dấu ${escape(row.name)}" aria-pressed="${favorites.has(row.id)}">${favorites.has(row.id) ? '★' : '☆'}</button></div><div class="signal-pair"><div>Bắc–Nam <strong data-signal="northSouth"></strong></div><div>Đông–Tây <strong data-signal="eastWest"></strong></div><p data-countdown></p></div><p class="plan-summary">Cấu hình đã lưu · Xanh B–N ${row.north_south_green}s · Xanh Đ–T ${row.east_west_green}s · Vàng ${row.yellow}s · Đỏ toàn phần ${row.all_red}s</p>${management ? `<details><summary>Cấu hình tín hiệu</summary><form data-configure="${row.id}" data-version="${row.version}"><label>Chế độ<select name="mode"><option value="all_red" ${row.mode === 'all_red' ? 'selected' : ''}>Giữ đỏ toàn phần</option><option value="automatic" ${row.mode === 'automatic' ? 'selected' : ''}>Chu kỳ tự động</option></select></label><div class="timing-grid">${timingFields(row)}</div><p class="timing-preview"></p><button class="primary" type="submit">Lưu cấu hình</button><button type="button" data-discard="${row.id}">Bỏ thay đổi</button><button type="button" data-reapply="${row.id}" hidden>Tải bản mới & giữ nháp để áp dụng lại</button><p class="inline-feedback" role="status"></p></form></details>` : ''}<div class="intersection-actions"><button type="button" class="history-button" data-history="${row.id}">Xem lịch sử thay đổi</button>${role === 'admin' ? `<button type="button" class="danger" data-delete-intersection="${row.id}" aria-label="Xóa nút giao ${escape(row.name)}">Xóa nút giao</button>` : ''}</div><div class="card-history"></div></article>`).join('') : '<div class="empty-state">Chưa có nút giao. Quản trị viên có thể thêm nút giao để bắt đầu.</div>';
+    list.innerHTML = rows.length ? rows.map(row => `<article class="intersection-card" data-id="${row.id}"><div class="intersection-title"><div><h3>${escape(row.name)}</h3><p>${escape(row.location)}</p></div><span class="role" data-mode="${escape(row.mode)}">${modes[row.mode]}</span><button type="button" class="favorite-button" data-favorite="${row.id}" aria-label="Đánh dấu ${escape(row.name)}" aria-pressed="${favorites.has(row.id)}">${favorites.has(row.id) ? '★' : '☆'}</button></div><div class="signal-pair"><div class="signal-axis" data-axis="northSouth" data-lamp="off"><div class="signal-housing" aria-hidden="true"><span class="lamp-bulb is-red"></span><span class="lamp-bulb is-yellow"></span><span class="lamp-bulb is-green"></span></div><div class="signal-readout"><span class="signal-axis-label">Bắc–Nam</span><strong data-signal="northSouth"></strong></div></div><div class="signal-axis" data-axis="eastWest" data-lamp="off"><div class="signal-housing" aria-hidden="true"><span class="lamp-bulb is-red"></span><span class="lamp-bulb is-yellow"></span><span class="lamp-bulb is-green"></span></div><div class="signal-readout"><span class="signal-axis-label">Đông–Tây</span><strong data-signal="eastWest"></strong></div></div><div class="signal-countdown-row"><p data-countdown></p><div class="signal-progress" aria-hidden="true"><span data-countdown-bar></span></div></div></div><p class="plan-summary">Cấu hình đã lưu · Xanh B–N ${row.north_south_green}s · Xanh Đ–T ${row.east_west_green}s · Vàng ${row.yellow}s · Đỏ toàn phần ${row.all_red}s</p>${management ? `<details><summary>Chỉnh thời gian & chế độ đèn</summary><form data-configure="${row.id}" data-version="${row.version}"><label>Chế độ<select name="mode"><option value="all_red" ${row.mode === 'all_red' ? 'selected' : ''}>Giữ đỏ toàn phần</option><option value="automatic" ${row.mode === 'automatic' ? 'selected' : ''}>Chu kỳ tự động</option></select></label><div class="timing-grid">${timingFields(row)}</div><p class="timing-preview"></p><button class="primary" type="submit">Lưu cấu hình</button><button type="button" data-discard="${row.id}">Bỏ thay đổi</button><button type="button" data-reapply="${row.id}" hidden>Tải bản mới & giữ nháp để áp dụng lại</button><p class="inline-feedback" role="status"></p></form></details>` : ''}<div class="intersection-actions"><button type="button" class="history-button" data-history="${row.id}">Xem lịch sử thay đổi</button>${role === 'admin' ? `<button type="button" class="danger" data-delete-intersection="${row.id}" aria-label="Xóa nút giao ${escape(row.name)}">Xóa nút giao</button>` : ''}</div><div class="card-history"></div></article>`).join('') : '<div class="empty-state">Chưa có nút giao. Quản trị viên có thể thêm nút giao để bắt đầu.</div>';
     for (const form of list.querySelectorAll<HTMLFormElement>('[data-configure]')) {
       const draft = drafts.get(form.dataset.configure!);
       if (draft) {
@@ -108,8 +108,21 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
         const el = card.querySelector<HTMLElement>(`[data-signal="${axis}"]`)!;
         el.textContent = colors[row.signals[axis]];
         el.className = `signal-color ${row.signals[axis]}`;
+        el.closest<HTMLElement>('.signal-axis')?.setAttribute('data-lamp', row.signals[axis]);
       }
       card.querySelector('[data-countdown]')!.textContent = row.signals.remaining === null ? 'Đang giữ đỏ toàn phần' : `Chuyển pha sau ${row.signals.remaining} giây`;
+      const bar = card.querySelector<HTMLElement>('[data-countdown-bar]');
+      if (bar) {
+        let total = 0;
+        let barColor = 'red';
+        if (row.signals.northSouth === 'green') { total = row.north_south_green; barColor = 'green'; }
+        else if (row.signals.eastWest === 'green') { total = row.east_west_green; barColor = 'green'; }
+        else if (row.signals.northSouth === 'yellow' || row.signals.eastWest === 'yellow') { total = row.yellow; barColor = 'yellow'; }
+        else if (row.signals.remaining !== null) { total = row.all_red; barColor = 'red'; }
+        const pct = row.signals.remaining === null ? 100 : total > 0 ? Math.max(0, Math.min(100, (row.signals.remaining / total) * 100)) : 0;
+        bar.style.width = `${pct.toFixed(1)}%`;
+        bar.dataset.phaseColor = barColor;
+      }
     });
   }
   async function load(redraw = true) {
@@ -125,14 +138,16 @@ export function mountDashboard(host: HTMLElement, role: 'admin' | 'user', api: A
       if (redraw || (!management && changed)) { rows = latest; draw(); }
       else if (!changed) updateSignals(latest);
       else {
-        host.querySelectorAll<HTMLElement>('[data-signal]').forEach(el => { el.textContent = 'Cần tải lại'; el.className = 'signal-color'; });
+        host.querySelectorAll<HTMLElement>('[data-signal]').forEach(el => { el.textContent = 'Cần tải lại'; el.className = 'signal-color'; el.closest<HTMLElement>('.signal-axis')?.setAttribute('data-lamp', 'off'); });
+        host.querySelectorAll<HTMLElement>('[data-countdown-bar]').forEach(bar => { bar.style.width = '0%'; bar.dataset.phaseColor = 'off'; });
         host.querySelectorAll('[data-countdown]').forEach(el => { el.textContent = 'Cấu hình đã thay đổi'; });
       }
       report(changed && !redraw && management ? 'Cấu hình đã thay đổi. Nhấn Tải lại để xem dữ liệu mới trước khi lưu.' : `Cập nhật máy chủ: ${new Date(data.serverTime).toLocaleTimeString('vi-VN')}`);
     } catch (error) {
       if (!disposed && current === revision && host.isConnected) {
         // Remove stale colors when the connection cannot confirm state.
-        host.querySelectorAll<HTMLElement>('[data-signal]').forEach(el => { el.textContent = 'Không có dữ liệu'; el.className = 'signal-color'; });
+        host.querySelectorAll<HTMLElement>('[data-signal]').forEach(el => { el.textContent = 'Không có dữ liệu'; el.className = 'signal-color'; el.closest<HTMLElement>('.signal-axis')?.setAttribute('data-lamp', 'off'); });
+        host.querySelectorAll<HTMLElement>('[data-countdown-bar]').forEach(bar => { bar.style.width = '0%'; bar.dataset.phaseColor = 'off'; });
         host.querySelectorAll('[data-countdown]').forEach(el => { el.textContent = 'Mất kết nối máy chủ'; });
         if (!rows.length) list.innerHTML = '<div class="empty-state">Chưa tải được nút giao. Chọn Tải lại để thử lại.</div>';
         report((error as Error).message, true);

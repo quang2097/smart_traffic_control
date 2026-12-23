@@ -16,11 +16,11 @@ export function mountInsights(host: HTMLElement, context: { run: () => Run | und
   host.append(panel);
   const el = <T extends HTMLElement = HTMLElement>(id: string) => panel.querySelector<T>('#' + id)!;
   let devices: Device[] = [], busy = false, refreshing = false, disposed = false, mappingCount = 0;
-  const events: { time: number; text: string }[] = [];
+  const events: { time: number; action: number; requested: number[]; groupCount: number }[] = [];
   let runId = '', decisionTime = -1, selectionTouched = false, retryAt = 0, actionMessage = '';
   let pending: { runId: string; deviceId: string; groups: number[] } | undefined;
   const groups = () => [...el('demo-mapping').querySelectorAll('select')].map(select => Number(select.value));
-  const lamps = (phases: unknown[], labels: string[]) => phases.map((phase, i) => `<div class="demo-lamp" data-phase="${[0,1,2].includes(Number(phase)) && phase !== null ? phase : 'unknown'}"><i aria-hidden="true"></i><span>${safe(labels[i])}<strong>${signalName(phase)}</strong></span></div>`).join('');
+  const lamps = (phases: unknown[], labels: string[], withGroup = false) => phases.map((phase, i) => `<div class="demo-lamp"${withGroup ? ` data-group="${i}"` : ''} data-phase="${[0,1,2].includes(Number(phase)) && phase !== null ? phase : 'unknown'}"><div class="signal-housing is-mini" aria-hidden="true"><span class="lamp-bulb is-red"></span><span class="lamp-bulb is-yellow"></span><span class="lamp-bulb is-green"></span></div><span>${safe(labels[i])}<strong>${signalName(phase)}</strong></span></div>`).join('');
   function update() {
     if (disposed) return;
     const run = context.run(), frame = run?.state;
@@ -30,18 +30,29 @@ export function mountInsights(host: HTMLElement, context: { run: () => Run | und
       el('demo-mapping').innerHTML = Array.from({ length: count }, (_, i) => `<label>Cụm ${'ABCD'[i]}<select aria-label="Nhóm cho cụm ${'ABCD'[i]}">${Array.from({length: frame?.group_count || 4}, (_, g) => `<option value="${g}" ${i === g ? 'selected' : ''}>Nhóm ${g+1}</option>`).join('')}</select></label>`).join('');
     }
     el('demo-controller').textContent = !run ? 'Chưa có dữ liệu · nạp ví dụ để bắt đầu.' : `${run.policy ? 'Mô hình AI · đầu ra Native' : 'Chu kỳ cố định · kế hoạch đã lưu'} · ${frame!.time.toFixed(1)}s mô phỏng · ${frame!.done ? 'hoàn tất' : context.playing() ? 'đang chạy' : 'tạm dừng'}`;
-    el('demo-lamps').innerHTML = lamps(Array.from({length: count}, (_, i) => frame ? frame.observation[i * 14 + 4] : null), Array.from({length: count}, (_, i) => `Nhóm ${i + 1}`));
+    el('demo-lamps').innerHTML = lamps(Array.from({length: count}, (_, i) => frame ? frame.observation[i * 14 + 4] : null), Array.from({length: count}, (_, i) => `Nhóm ${i + 1}`), true);
     const clearance = frame ? Array.from({length: frame.group_count}, (_, g) => frame.observation[g * 14 + 7]).filter(t => t > 0) : [];
-    el('demo-clearance').textContent = clearance.length ? `Đang chờ đỏ toàn phần · còn ${Math.max(...clearance).toFixed(1)}s theo đồng hồ mô phỏng.` : run ? 'Pha hiệu lực hiển thị bên trên. Native giữ các ràng buộc thời gian chuyển pha.' : '';
+    el('demo-clearance').textContent = clearance.length ? `Đang giữ đỏ toàn phần an toàn · còn ${Math.max(...clearance).toFixed(1)}s.` : run ? 'Các pha đèn đang tuân thủ thời gian xanh/vàng/đỏ an toàn của Native.' : '';
     if (run?.id !== runId) { runId = run?.id || ''; events.length = 0; decisionTime = -1; actionMessage = ''; if (pending && pending.runId !== runId) { pending = undefined; actionMessage = 'Đã hủy chờ kết nối vì lần chạy đã thay đổi.'; } }
     const decision = run?.latestDecision;
     if (decision && decision.time !== decisionTime) {
       decisionTime = decision.time;
-      const text = `AI yêu cầu ${decision.requestedGroups.length ? decision.requestedGroups.map(g => `nhóm ${g+1}`).join(', ') : 'giữ pha'}; gửi yêu cầu ${decision.selectedAction === frame!.group_count ? 'giữ pha' : `nhóm ${decision.selectedAction+1}`} đến bộ điều khiển. Pha hiệu lực ở bảng trên.`;
-      events.unshift({time: decision.time, text}); events.splice(6);
+      events.unshift({ time: decision.time, action: decision.selectedAction, requested: decision.requestedGroups, groupCount: frame!.group_count });
+      events.splice(5);
     }
-    el('demo-decision').textContent = !run?.policy ? 'Chế độ chu kỳ cố định không có quyết định AI.' : !decision ? 'Chờ quyết định đầu tiên.' : events.map(e => `${e.time.toFixed(1)}s · ${e.text}`).join('\n');
-    el('demo-observations').textContent = decision?.cameras.map((c, i) => `Camera ${i+1} / nhóm ${c.group+1}: ${['không có hàng chờ','ngắn','vừa','dài'][c.queueCode]}, ${c.queueAge.toFixed(1)}s liên tục`).join(' · ') || '';
+    const decisionEl = el('demo-decision');
+    if (!run?.policy) decisionEl.textContent = 'Chế độ chu kỳ cố định — không có quyết định từ AI.';
+    else if (!decision) decisionEl.textContent = 'Đang chờ quyết định đầu tiên của AI…';
+    else decisionEl.innerHTML = `<div class="ai-decision-list">${events.map(e => {
+      const hold = e.action === e.groupCount;
+      const hint = e.requested.length > 1 ? ` <small>(gợi ý: ${e.requested.map(g => `N${g + 1}`).join(', ')})</small>` : '';
+      return `<div class="ai-decision-row"><span class="ai-decision-time">${e.time.toFixed(1)}s</span><span class="ai-act ${hold ? 'is-hold' : 'is-switch'}">${hold ? 'Giữ pha hiện tại' : `Chuyển sang Nhóm ${e.action + 1}`}${hint}</span></div>`;
+    }).join('')}</div>`;
+    const camEl = el('demo-observations');
+    if (decision?.cameras?.length) {
+      const queueNames = ['Trống', 'Ngắn', 'Vừa', 'Dài'];
+      camEl.innerHTML = `<div class="ai-cam-grid">${decision.cameras.map((c, i) => `<div class="ai-cam-chip" data-queue="${c.queueCode}"><span>Cam ${i + 1} <small>N${c.group + 1}</small></span><strong>${queueNames[c.queueCode] ?? '—'} · ${c.queueAge.toFixed(1)}s</strong></div>`).join('')}</div>`;
+    } else camEl.innerHTML = '';
     const linked = run && devices.find(d => d.simulation_link?.runId === run.id && d.simulation_link.source === (context.server() ? 'server' : 'client'));
     const selected = devices.find(d => d.id === el<HTMLSelectElement>('demo-device').value);
     const age = (device: Device) => device.last_seen ? Math.max(0, (Date.now() - Date.parse(device.last_seen)) / 1000) : Infinity;
