@@ -98,7 +98,7 @@ function signalIds(bytes: Uint8Array) {
   if (cursor !== lines.length || new Set(ids).size !== ids.length) fail('Danh sách đèn bị trùng hoặc bị thiếu dữ liệu.');
   return ids.sort((left, right) => BigInt(left) < BigInt(right) ? -1 : BigInt(left) > BigInt(right) ? 1 : 0);
 }
-export function readTrafficConfiguration(buffer: ArrayBuffer, includePolicy = true) {
+export function readTrafficConfiguration(buffer: ArrayBuffer) {
   const entries = archive(buffer), values = textSettings(entries.get('settings')!);
   const map = mapPixels(entries.get('map')!);
   const nodes = entries.get('nodes')!, signals = entries.get('signals')!;
@@ -145,17 +145,7 @@ export function readTrafficConfiguration(buffer: ArrayBuffer, includePolicy = tr
     }
     settings.groups = ids.map(id => groups.get(id)!).join(',');
   }
-  let policy: { name: string; bytes: Uint8Array } | undefined, metadata: { name: string; bytes: Uint8Array } | undefined;
-  const requestedPolicy = flag('policy.enabled');
-  if (includePolicy && requestedPolicy) {
-    if (!entries.has('model')) fail('Cấu hình chỉ tham chiếu mô hình ở máy gốc. Xuất lại với Include policy weights hoặc bỏ chọn Nạp kèm mô hình.');
-    const name = values.get('model.filename') || '';
-    if (!name || name.length > 240 || /[\\/:\x00-\x1f]/.test(name) || !/\.(pt|pth|onnx)$/i.test(name)) fail('Tên mô hình đóng gói không hợp lệ.');
-    if (!entries.get('model')!.length || entries.get('model')!.length > 100 * 1024 * 1024) fail('Mô hình cần có dữ liệu và tối đa 100 MB.');
-    if (entries.get('model.data')?.length) fail('Mô hình ONNX dùng dữ liệu ngoài chưa được hỗ trợ. Bỏ chọn Nạp kèm mô hình để nạp bố cục.');
-    policy = { name, bytes: entries.get('model')! };
-    const info = entries.get('model.sidecar') || entries.get('model.metadata');
-    if (info) { if (info.length > 70000) fail('Metadata mô hình vượt 70 KB.'); metadata = { name: 'model_meta.json', bytes: info }; }
-  }
-  return { map, nodes, signals, settings, policy, metadata, requestedPolicy, summary: { nodes: +network[1], roads: +network[2], lights: ids.length, groups: typeof settings.groups === 'string' ? new Set(settings.groups.split(',').filter(Boolean)).size : undefined } };
+  // AI weights, model paths and model metadata in the archive are deliberately
+  // ignored. Models are selected independently in the website's controller step.
+  return { map, nodes, signals, settings, summary: { nodes: +network[1], roads: +network[2], lights: ids.length, groups: typeof settings.groups === 'string' ? new Set(settings.groups.split(',').filter(Boolean)).size : undefined } };
 }

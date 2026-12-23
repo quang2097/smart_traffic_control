@@ -37,3 +37,11 @@ All users open **Cài đặt** for their account ID, password change, appearance
 Open **Thử nghiệm → Mô phỏng giao thông**, load the prepared example and start playback. See the [demo quick-start](../DEMO_QUICKSTART.md) for runtime, model and Wokwi setup. **Phân tích video** remains a separate experiment with its own media and models.
 
 Use **Nhập cấu hình .traffic** next to the example action to load a configuration exported by the submodule. It restores the embedded map, road/lane network, signal groups and supported settings. See [configuration imports](SIMULATION_CONFIGURATIONS.md) for limits and model packaging.
+
+The main simulation screen follows three steps: **1. Chọn kịch bản → 2. Chọn bộ điều khiển → 3. Chạy mô phỏng**. Scenario imports load the map, roads, signals, groups and simulation settings. Embedded model files, model metadata and saved AI-enabled flags are ignored.
+
+For fixed timing, choose **Chu kỳ cố định · tự đặt thời gian** in step 2. Set green seconds for each group, yellow, all-red Tr and Tg, then click **Áp dụng thời gian trên web**. These values replace the scenario's saved timings in the running simulation; the original file stays unchanged. Green includes Tg. Groups rotate in order with Native applying yellow and Tr between them. Signal formats 8–9 are supported, including the current submodule configurations.
+
+For AI, choose **AI · nạp mô hình riêng**, select the deployment `.pt`/`.pth`/`.onnx` file and optional JSON companion, then click **Nạp AI vào kịch bản**. The current map and network are reused. The model is validated against the scenario before the previous run is replaced. **Quyết định mới nhất của AI** opens when AI is active.
+
+Applying either controller starts a fresh paused run at 0 seconds. Press **Phát** at step 3. Wokwi output and AI-versus-fixed comparisons are optional, collapsed sections; neither is required to watch the map.

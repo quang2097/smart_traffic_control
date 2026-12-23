@@ -11,6 +11,8 @@ import { displayMapPixels } from "./simulation-map";
 import { mountInsights } from './simulation-insights';
 import { mountComparison } from './simulation-comparison';
 import { readTrafficConfiguration, maximumConfigurationBytes } from './traffic-configuration';
+import { mountControllerSetup } from './simulation-controller';
+import { fixedSignalPlan } from './fixed-signal-plan';
 const examplePreview = new URL('./assets/four-way.png', import.meta.url).href;
 async function preparePreview(preview: HTMLImageElement) {
   try {
@@ -117,7 +119,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   for (const node of [...host.querySelectorAll('.sim-toolbar,.sim-viewport,#sim-metrics')]) viewer.append(node);
   viewer.querySelector('.sim-toolbar')!.insertAdjacentHTML('beforeend', '<button type="button" id="sim-interact" aria-pressed="false" title="Dùng trên màn hình cảm ứng để vuốt kéo bản đồ thay vì cuộn trang">Khóa cuộn (cảm ứng)</button><button type="button" id="sim-expand" aria-pressed="false">Mở rộng bản đồ</button>');
   const groupsDetails = document.createElement('details'); groupsDetails.className = 'sim-group-details'; groupsDetails.innerHTML = '<summary>Chi tiết các nhóm tín hiệu</summary>'; host.querySelector('#sim-groups')!.before(groupsDetails); groupsDetails.append(host.querySelector('#sim-groups')!);
-  host.querySelector('.sim-heading h3')!.textContent = 'Mô phỏng điều khiển đèn bằng AI';
+  host.querySelector('.sim-heading h3')!.textContent = 'Mô phỏng giao thông';
   host.querySelector('.ai-kicker')!.textContent = 'MÔ PHỎNG NGÃ TƯ THÔNG MINH';
   const note = host.querySelector<HTMLElement>('.simulation-note')!;
   note.className = 'field-help';
@@ -130,13 +132,16 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   setup.querySelector('summary')!.textContent = 'Thiết lập nâng cao · nhập kịch bản hoặc mô hình riêng';
   viewer.after(setup);
   const entry = document.createElement('section'); entry.className = 'demo-entry';
-  entry.innerHTML = '<div><strong>Bắt đầu nhanh · Ngã tư 4 hướng mẫu</strong><span>Chạy thử kịch bản 120 giây để xem AI điều chỉnh pha đèn, không cần chuẩn bị tệp.</span></div><button type="button" class="primary" id="sim-example">Chạy kịch bản mẫu</button><p id="sim-example-status" class="field-help" role="status">Đã kèm sẵn bản đồ và cấu hình đèn mẫu.</p>';
+  entry.innerHTML = '<div><strong>1. Chọn kịch bản</strong><span>Nạp tệp .traffic hoặc mở bản đồ mẫu. Ở bước 2, tự đặt thời gian cố định hoặc nạp mô hình AI riêng.</span></div><button type="button" id="sim-example">Nạp bản đồ mẫu</button><p id="sim-example-status" class="field-help" role="status">Kịch bản gồm bản đồ, mạng đường, đèn và nhóm tín hiệu.</p>';
   viewer.before(entry);
   entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', '<button type="button" id="sim-config-open">Nhập tệp .traffic</button>');
   const configurationPanel = document.createElement('section');
   configurationPanel.id = 'sim-configuration'; configurationPanel.className = 'surface-card'; configurationPanel.hidden = true;
-  configurationPanel.innerHTML = '<h3>Nhập cấu hình từ Traffic Lab</h3><label>Tệp cấu hình .traffic<input id="sim-configuration-file" type="file" accept=".traffic"></label><label class="check"><input id="sim-configuration-policy" type="checkbox" checked> Nạp kèm mô hình nếu được bật trong cấu hình</label><p class="field-help">Khôi phục bản đồ, đường/làn, nhóm tín hiệu và thông số mô phỏng được hỗ trợ. Mô hình phải được đóng gói trong tệp và có nguồn tin cậy.</p><details><summary>Phạm vi khôi phục</summary><p class="field-help">Giữ nguyên mạng đường và tín hiệu; nạp seed, giới hạn xe, camera, nhu cầu và các timer tương thích. Tùy chọn biên tập, phân bố loại xe và thiết lập huấn luyện của Traffic Lab không được áp dụng trong giao diện web. Tệp tối đa 128 MB.</p></details><button type="button" id="sim-configuration-load" disabled>Nạp cấu hình</button><p id="sim-configuration-status" role="status" aria-live="polite"></p>';
+  configurationPanel.innerHTML = '<h3>Nhập kịch bản từ Traffic Lab</h3><label>Tệp cấu hình .traffic<input id="sim-configuration-file" type="file" accept=".traffic"></label><p class="field-help">Nạp bản đồ, đường/làn, đèn, nhóm tín hiệu và thông số mô phỏng. Chọn mô hình AI riêng hoặc tự đặt thời gian cố định ở bước 2.</p><details><summary>Phạm vi khôi phục</summary><p class="field-help">Giữ nguyên mạng đường và tín hiệu; nạp seed, giới hạn xe, camera và nhu cầu. Mô hình đóng gói, tùy chọn biên tập và thiết lập huấn luyện trong tệp không được nạp. Tệp tối đa 128 MB.</p></details><button type="button" id="sim-configuration-load" disabled>Nạp cấu hình</button><p id="sim-configuration-status" role="status" aria-live="polite"></p>';
   entry.after(configurationPanel);
+  const controllerPanel = document.createElement('section'); controllerPanel.id = 'sim-ai-setup';
+  configurationPanel.after(controllerPanel);
+  viewer.insertAdjacentHTML('afterbegin', '<h3>3. Chạy mô phỏng</h3><p class="field-help">Nhấn Phát để chạy liên tục hoặc Tiến 1 giây để xem từng bước. Trạng thái bên cạnh cho biết đang dùng AI hay chu kỳ cố định.</p>');
   host.querySelector<HTMLElement>('#sim-status')!.hidden = true;
   viewer.querySelector('.sim-viewport')!.insertAdjacentHTML('beforeend', `<img id="sim-preview" class="demo-preview" src="${examplePreview}" alt="Bản xem trước nút giao bốn nhóm · chưa chạy mô phỏng">`);
   void preparePreview(host.querySelector('#sim-preview')!);
@@ -165,6 +170,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       '<label>Tính toán mô phỏng<select id="sim-compute"><option value="local">Máy tính này · xử lý cục bộ</option><option value="server">Máy chủ · xử lý từ xa</option></select></label>',
     );
   let filesValid = false, setupBusy = false, exampleLoading = false, configurationLoading = false;
+  let loadedScenario: ExampleInput | undefined;
   const fileSummary = () => {
     const required = ['sim-map','sim-nodes','sim-signals', ...(el<HTMLSelectElement>('sim-controller').value === 'policy' ? ['sim-policy'] : [])];
     const labels: Record<string,string> = { 'sim-map': 'Bản đồ PNG (12 MB)', 'sim-nodes': 'Mạng nút (2 MB)', 'sim-signals': 'Tín hiệu (1 MB)', 'sim-policy': 'Mô hình AI (100 MB)' };
@@ -296,6 +302,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
               c.putImageData(pixels, 0, 0);
               image = display;
               run = next;
+              loadedScenario = undefined;
               playing = Boolean(next.playing);
               focusIntersection();
               present();
@@ -341,6 +348,25 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     catch { report('Mã lần chạy: ' + run.id); }
   };
   const comparison = mountComparison(host, { call, run: () => run, server: () => serverMode, onBusyChange: controls });
+  const controller = mountControllerSetup(controllerPanel, {
+    run: () => run && { ...run, playing },
+    scenarioAvailable: () => Boolean(loadedScenario),
+    blocked: () => busy || configurationLoading || exampleLoading || comparison.busy(),
+    encode,
+    load: async (policy, metadata, fixedPlan) => {
+      if (!loadedScenario || !run) return { ok: false, message: 'Chọn kịch bản ở bước 1 trước.' };
+      let signals = loadedScenario.signals;
+      if (fixedPlan) {
+        const bytes = Uint8Array.from(atob(signals.data), char => char.charCodeAt(0));
+        const membership = run.state.signals.map(signal => ({ id: signal[0], group: signal[6] }));
+        const configured = fixedSignalPlan(bytes, membership, fixedPlan);
+        signals = { name: 'web-timing.signals', data: await encode(new Blob([new Uint8Array(configured)])) };
+      }
+      const settings = { ...run.settings, ...(fixedPlan ? { tg: fixedPlan.tg, yellow: fixedPlan.yellow, tr: fixedPlan.allRed, groupOrder: 'fixed' } : {}) };
+      return loadSimulation({ ...loadedScenario, signals, settings, policy, metadata });
+    },
+    onBusyChange: controls,
+  });
   el<HTMLSelectElement>("sim-compute").onchange = () => {
     serverMode = el<HTMLSelectElement>("sim-compute").value === "server";
     updateComputation();
@@ -378,6 +404,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     generation++;
     pause();
     run = undefined;
+    loadedScenario = undefined;
     hoveredGroup = null;
     hoverSource = null;
     insights.update(); comparison.update();
@@ -397,19 +424,19 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     controls();
   }
   function controls() {
-    setupBusy = busy || configurationLoading;
-    el<HTMLSelectElement>("sim-compute").disabled = busy || configurationLoading || Boolean(run);
+    setupBusy = busy || configurationLoading || exampleLoading || controller.busy();
+    el<HTMLSelectElement>("sim-compute").disabled = setupBusy || Boolean(run);
     if (fleet.linked()) el<HTMLSelectElement>("sim-speed").value = "1";
     el<HTMLSelectElement>("sim-speed").disabled = serverMode || fleet.linked();
     for (const id of ["sim-step", "sim-reset", "sim-release", "sim-export"])
-      el<HTMLButtonElement>(id).disabled = !run || busy || configurationLoading || comparison.busy();
-    el<HTMLButtonElement>("sim-play").disabled = !run || run.state.done || busy || configurationLoading;
-    el<HTMLButtonElement>("sim-load").disabled = busy || configurationLoading || comparison.busy() || !filesValid;
-    el<HTMLButtonElement>('sim-example').disabled = busy || configurationLoading || exampleLoading || comparison.busy();
-    el<HTMLButtonElement>('sim-config-open').disabled = busy || configurationLoading || comparison.busy();
-    el<HTMLInputElement>('sim-configuration-file').disabled = busy || configurationLoading;
-    el<HTMLInputElement>('sim-configuration-policy').disabled = busy || configurationLoading;
-    el<HTMLButtonElement>('sim-configuration-load').disabled = busy || configurationLoading || comparison.busy() || !el<HTMLInputElement>('sim-configuration-file').files?.length;
+      el<HTMLButtonElement>(id).disabled = !run || setupBusy || comparison.busy();
+    el<HTMLButtonElement>("sim-play").disabled = !run || run.state.done || setupBusy || comparison.busy();
+    el<HTMLButtonElement>("sim-load").disabled = setupBusy || comparison.busy() || !filesValid;
+    el<HTMLButtonElement>('sim-example').disabled = setupBusy || comparison.busy();
+    el<HTMLButtonElement>('sim-config-open').disabled = setupBusy || comparison.busy();
+    el<HTMLInputElement>('sim-configuration-file').disabled = setupBusy;
+    el<HTMLButtonElement>('sim-configuration-load').disabled = setupBusy || comparison.busy() || !el<HTMLInputElement>('sim-configuration-file').files?.length;
+    controller.update();
     if (local && !desktop)
       el<HTMLInputElement>("sim-token").disabled = busy || Boolean(run);
     host.classList.toggle('sim-has-run', Boolean(run));
@@ -709,15 +736,13 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   el('sim-example').onclick = async () => {
     if (busy || exampleLoading || comparison.busy()) return;
     exampleLoading = true;
-    el<HTMLButtonElement>('sim-example').disabled = true;
+    controls();
     try {
       const example = await fleetApi('/api/simulation/example');
       if (disposed) return;
-      const loaded = await loadSimulation(example.input);
+      const loaded = await loadSimulation({ ...example.input, policy: undefined, metadata: undefined });
       if (!loaded.ok || disposed) { if (!disposed && !loaded.ok) el('sim-example-status').textContent = loaded.message; return; }
-      el('sim-example-status').textContent = example.scenario.policyReview
-        ? `Kịch bản ${example.scenario.version} · mô hình được duyệt ${example.scenario.policyReview.reviewedAt}. Hiệu quả được đo trong bảng so sánh.`
-        : `Kịch bản ${example.scenario.version} · chu kỳ cố định. Chưa cài mô hình đã duyệt; nạp mô hình riêng trong Thiết lập nâng cao để thử AI.`;
+      el('sim-example-status').textContent = `Kịch bản ${example.scenario.version} · đã nạp bản đồ. Tự đặt thời gian hoặc chọn mô hình AI riêng ở bước 2.`;
     } catch (error) { report((error as Error).message, true); }
     finally { exampleLoading = false; if (!disposed) controls(); }
   };
@@ -735,7 +760,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     el('sim-configuration-status').classList.remove('traffic-error');
     try {
       if (!source.name.toLowerCase().endsWith('.traffic') || source.size > maximumConfigurationBytes) throw new Error('Chọn tệp .traffic tối đa 128 MB.');
-      const imported = readTrafficConfiguration(await source.arrayBuffer(), el<HTMLInputElement>('sim-configuration-policy').checked);
+      const imported = readTrafficConfiguration(await source.arrayBuffer());
       if (disposed) return;
       const canvas = document.createElement('canvas'); canvas.width = imported.map.width; canvas.height = imported.map.height;
       const context = canvas.getContext('2d')!;
@@ -744,8 +769,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (png.size > 12 * 1024 * 1024) throw new Error('Bản đồ sau giải mã vượt giới hạn 12 MB.');
       const asset = async (name: string, bytes: Uint8Array) => ({ name, data: await encode(new Blob([new Uint8Array(bytes)])) });
       const input: ExampleInput = { map: { name: 'configuration.png', data: await encode(png) }, nodes: await asset('configuration.nodes', imported.nodes), signals: await asset('configuration.signals', imported.signals), settings: imported.settings };
-      if (imported.policy) input.policy = await asset(imported.policy.name, imported.policy.bytes);
-      if (imported.metadata) input.metadata = await asset(imported.metadata.name, imported.metadata.bytes);
       if (disposed) return;
       const previousId = run?.id;
       const loaded = await loadSimulation(input);
@@ -756,7 +779,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
         return;
       }
       const summary = imported.summary;
-      el('sim-configuration-status').textContent = `${source.name} · ${imported.map.width} × ${imported.map.height} · ${summary.nodes} nút · ${summary.roads} liên kết đường · ${summary.lights} đèn${summary.groups === undefined ? '' : ` · ${summary.groups} nhóm`}. Đã nạp ở trạng thái tạm dừng.${imported.requestedPolicy && !imported.policy ? ' Chỉ nạp bố cục và chu kỳ cố định; mô hình không được nạp.' : ''}`;
+      el('sim-configuration-status').textContent = `${source.name} · ${imported.map.width} × ${imported.map.height} · ${summary.nodes} nút · ${summary.roads} liên kết đường · ${summary.lights} đèn${summary.groups === undefined ? '' : ` · ${summary.groups} nhóm`}. Đã nạp ở trạng thái tạm dừng. Đặt thời gian cố định hoặc chọn mô hình AI riêng ở bước 2.`;
       el('sim-example-status').textContent = `Cấu hình đang dùng: ${source.name}`;
     } catch (error) { if (!disposed) { el('sim-configuration-status').textContent = (error as Error).message; el('sim-configuration-status').classList.add('traffic-error'); } }
     finally { configurationLoading = false; if (!disposed) controls(); }
@@ -838,6 +861,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       imageUrl = url;
       image = display;
       run = next;
+      loadedScenario = { map, nodes, signals, settings: { ...next.settings } };
       setup.open = false;
       for (const [key, value] of Object.entries(next.settings)) {
         const field = host.querySelector<HTMLInputElement | HTMLSelectElement>(
@@ -852,7 +876,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       }
       focusIntersection();
       present();
-      viewer.scrollIntoView({ block: "start" });
+      (next.policy ? viewer : controllerPanel).scrollIntoView({ block: "start" });
       report(
         `Đã nạp · ${next.policy ? "Mô hình AI" : "Chu kỳ cố định"} · nhấn Phát để bắt đầu.`,
       );

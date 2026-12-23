@@ -15,6 +15,12 @@ export function mountInsights(host: HTMLElement, context: { run: () => Run | und
     <details id="demo-connect"><summary>Thiết lập Wokwi & ghép cụm đèn</summary><ol><li><a href="#devices">Tạo bộ điều khiển mô phỏng và lấy cấu hình Serial.</a></li><li>Mở Wokwi, nhấn Start và dán cấu hình riêng tư vào Serial Monitor.</li><li>Chọn ESP32 rồi nhấn Kết nối Wokwi. Ứng dụng chờ báo cáo đầu tiên và tự ghép thiết bị với lần chạy này.</li></ol><p>Mặc định cụm A–D nối với nhóm 1–4. Có thể thay đổi trước khi kết nối.</p><div id="demo-mapping" class="fleet-mapping"></div></details><p class="field-help">Dùng được với chu kỳ cố định và mô hình AI trên máy chủ. Nhấn Phát để gửi pha đèn. Tạm dừng, kết thúc hoặc mất kết nối sẽ giữ đỏ toàn phần.</p></section>`;
   host.append(panel);
   const el = <T extends HTMLElement = HTMLElement>(id: string) => panel.querySelector<T>('#' + id)!;
+  el('demo-decision').closest('details')!.id = 'demo-ai-decisions';
+  const deviceSection = el('demo-link').closest('section')!;
+  const optionalDevice = document.createElement('details'); optionalDevice.className = 'surface-card'; optionalDevice.id = 'demo-wokwi';
+  optionalDevice.innerHTML = '<summary>Wokwi / ESP32 · tùy chọn</summary>';
+  deviceSection.before(optionalDevice); optionalDevice.append(deviceSection);
+  deviceSection.classList.remove('surface-card'); deviceSection.querySelector('h3')!.remove();
   let devices: Device[] = [], busy = false, refreshing = false, disposed = false, mappingCount = 0;
   const events: { time: number; action: number; requested: number[]; groupCount: number }[] = [];
   let runId = '', decisionTime = -1, selectionTouched = false, retryAt = 0, actionMessage = '';
@@ -29,11 +35,11 @@ export function mountInsights(host: HTMLElement, context: { run: () => Run | und
       mappingCount = frame?.group_count || 4;
       el('demo-mapping').innerHTML = Array.from({ length: count }, (_, i) => `<label>Cụm ${'ABCD'[i]}<select aria-label="Nhóm cho cụm ${'ABCD'[i]}">${Array.from({length: frame?.group_count || 4}, (_, g) => `<option value="${g}" ${i === g ? 'selected' : ''}>Nhóm ${g+1}</option>`).join('')}</select></label>`).join('');
     }
-    el('demo-controller').textContent = !run ? 'Chưa có dữ liệu · nạp ví dụ để bắt đầu.' : `${run.policy ? 'Mô hình AI · đầu ra Native' : 'Chu kỳ cố định · kế hoạch đã lưu'} · ${frame!.time.toFixed(1)}s mô phỏng · ${frame!.done ? 'hoàn tất' : context.playing() ? 'đang chạy' : 'tạm dừng'}`;
+    el('demo-controller').textContent = !run ? 'Chưa có dữ liệu · nạp kịch bản để bắt đầu.' : `${run.policy ? 'Mô hình AI · đầu ra Native' : 'Chu kỳ cố định · thời gian đang áp dụng'} · ${frame!.time.toFixed(1)}s mô phỏng · ${frame!.done ? 'hoàn tất' : context.playing() ? 'đang chạy' : 'tạm dừng'}`;
     el('demo-lamps').innerHTML = lamps(Array.from({length: count}, (_, i) => frame ? frame.observation[i * 14 + 4] : null), Array.from({length: count}, (_, i) => `Nhóm ${i + 1}`), true);
     const clearance = frame ? Array.from({length: frame.group_count}, (_, g) => frame.observation[g * 14 + 7]).filter(t => t > 0) : [];
     el('demo-clearance').textContent = clearance.length ? `Đang giữ đỏ toàn phần an toàn · còn ${Math.max(...clearance).toFixed(1)}s.` : run ? 'Các pha đèn đang tuân thủ thời gian xanh/vàng/đỏ an toàn của Native.' : '';
-    if (run?.id !== runId) { runId = run?.id || ''; events.length = 0; decisionTime = -1; actionMessage = ''; if (pending && pending.runId !== runId) { pending = undefined; actionMessage = 'Đã hủy chờ kết nối vì lần chạy đã thay đổi.'; } }
+    if ((run?.id || '') !== runId) { el<HTMLDetailsElement>('demo-ai-decisions').open = Boolean(run?.policy); runId = run?.id || ''; events.length = 0; decisionTime = -1; actionMessage = ''; if (pending && pending.runId !== runId) { pending = undefined; actionMessage = 'Đã hủy chờ kết nối vì lần chạy đã thay đổi.'; } }
     const decision = run?.latestDecision;
     if (decision && decision.time !== decisionTime) {
       decisionTime = decision.time;
@@ -42,7 +48,7 @@ export function mountInsights(host: HTMLElement, context: { run: () => Run | und
     }
     const decisionEl = el('demo-decision');
     if (!run?.policy) decisionEl.textContent = 'Chế độ chu kỳ cố định — không có quyết định từ AI.';
-    else if (!decision) decisionEl.textContent = 'Đang chờ quyết định đầu tiên của AI…';
+    else if (!decision) decisionEl.textContent = context.playing() ? 'Đang chờ kết thúc chu kỳ đỏ an toàn trước quyết định đầu tiên của AI…' : 'Nhấn Phát để bắt đầu. AI chọn nhóm đèn sau chu kỳ đỏ an toàn ban đầu.';
     else decisionEl.innerHTML = `<div class="ai-decision-list">${events.map(e => {
       const hold = e.action === e.groupCount;
       const hint = e.requested.length > 1 ? ` <small>(gợi ý: ${e.requested.map(g => `N${g + 1}`).join(', ')})</small>` : '';

@@ -10,7 +10,7 @@ In PowerShell, from `code`:
 
 Setup uses the first admin's `SEED_EMAIL`, `SEED_NAME` and `SEED_PASSWORD` from `Web/backend/.env` if configured; otherwise it prompts for them. It installs locked web dependencies, builds Native and the website/API, installs the hash-checked Windows CPU Python profile, starts PostgreSQL, applies **all six migrations (001–006)** and creates the admin if missing. Existing credentials are checked, and a mismatch stops setup with a clear message rather than claiming the new password was applied. Readiness actually loads and advances the bundled scenario; with an approved policy it also checks model load/inference. Downloads and builds may take several minutes; a failed step stops startup.
 
-Open **http://localhost:3000**, sign in, then open **Thử nghiệm → Mô phỏng giao thông**. Select **Nạp ví dụ**, then **Phát**. Sign-in opens the system overview by default. Map, controller, metrics and linked ESP32 in the simulation page refer to the same run. Advanced imports/local execution are below the map. Browser/Android use server computation by default; Desktop retains local execution.
+Open **http://localhost:3000**, sign in, then open **Thử nghiệm → Mô phỏng giao thông**. The main flow is **1. Chọn kịch bản → 2. Chọn bộ điều khiển → 3. Chạy mô phỏng**. Load a `.traffic` scenario or **Nạp bản đồ mẫu**. Step 2 lets you set fixed timings on the website or choose a separate AI model. Press **Phát** in step 3. Sign-in opens the system overview by default. Browser/Android use server computation by default; Desktop retains local execution.
 
 If you also run the Vite development frontend, **http://localhost:5173** can sign in to this same backend. The launcher configures both local origins; changing ports or upgrading this configuration requires a backend restart.
 
@@ -22,15 +22,19 @@ Daily startup uses one terminal:
 
 `Ctrl+C` stops the application and Native workers, preserving the database volume. Stop PostgreSQL separately with `docker compose -f Web/compose.yaml stop postgres`. Daily startup rebuilds Native when its source, network loaders or app bridge change, so newer `.traffic` road formats are not sent to an older executable. `Start-Demo.ps1 -Check` reports an outdated build without changing it, and checks an already-running database and the built runtime without starting the website or Docker. The launcher reapplies repeatable migrations before its runtime check.
 
-An existing `Web/backend/.env` and `DATABASE_URL` are preserved; back up the selected database before an upgrade. Otherwise Compose uses the existing `parking_data` volume at loopback port 5433. Port 3000 must be free. This launcher uses local development HTTP/OTP behavior; hosted production still requires the existing HTTPS, SMTP and origin configuration in [Web/README.md](Web/README.md).
+An existing `Web/backend/.env` and `DATABASE_URL` are preserved; back up the selected database before an upgrade. Otherwise Compose uses the existing `parking_data` volume at loopback port 5433. If a healthy Smart Traffic instance already owns port 3000, daily startup prints its address and exits successfully without starting another server. Stop the original terminal with `Ctrl+C` before restarting or running `-Setup`. An unrelated or unresponsive service on port 3000 produces an early, clear error; the launcher never stops it automatically. This launcher uses local development HTTP/OTP behavior; hosted production still requires the existing HTTPS, SMTP and origin configuration in [Web/README.md](Web/README.md).
 
 Normal backend startup creates a missing configured startup admin as well. For login trouble, run `npm --prefix Web/backend run user:check` to check account existence, active/admin status and password match without showing the secret. `npm --prefix Web/backend run admin:ensure` provisions the missing configured admin. Existing-account password changes use the application's password-change/recovery flow.
 
 ## Prepare the AI model
 
-The packaged scenario includes matching PNG, network and fixed timing files with SHA-256 integrity checks. It is version **1.0.0**, from Native revision `9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb`. No test policy is presented as a trained demonstration. Without an approved model, **Nạp ví dụ** runs **Chu kỳ cố định** and says so. Trusted compatible policies can also be imported under advanced setup.
+For AI, load a scenario, choose **AI · nạp mô hình riêng** in step 2, select your deployment `.pt`/`.pth`/`.onnx` file and optional JSON, then click **Nạp AI vào kịch bản**. `.traffic` imports never load models, even if weights are embedded. When **AI đã sẵn sàng** appears, click **Phát**. The initial all-red safety interval finishes before the first AI decision. **Quyết định mới nhất của AI** opens automatically. Wokwi and comparisons are optional.
 
-For a prepared AI installation, set `TRAFFIC_DEMO_POLICY_MANIFEST` in `Web/backend/.env` to an absolute path to an approved record:
+For fixed timing, choose **Chu kỳ cố định · tự đặt thời gian**. Enter green seconds per group, yellow, all-red Tr and Tg, then click **Áp dụng thời gian trên web**. Green includes Tg. This starts a fresh paused run using the website values, without editing the `.traffic` file.
+
+The packaged example includes matching PNG, network and fixed timing files with SHA-256 integrity checks. It is version **1.0.0**, from Native revision `9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb`. **Nạp bản đồ mẫu** loads the scenario with fixed timings; AI selection is separate. Models must be compatible with the scenario's groups and cameras.
+
+For optional deployment-model validation during startup, set `TRAFFIC_DEMO_POLICY_MANIFEST` in `Web/backend/.env` to an absolute path to an approved record. This readiness check does not select a model in the website; model selection remains separate:
 
 ```json
 {

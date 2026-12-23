@@ -28,4 +28,19 @@ function configurationFixture(root, invalidNetwork = false) {
   for (const [key, bytes] of Object.entries(entries)) { const name = Buffer.from(key); parts.push(number(name.length), number(bytes.length), number(crc32(bytes)), name, bytes); }
   return Buffer.concat(parts);
 }
-module.exports = { configurationFixture };
+// Test data only: materialize a separate known model export for the model-picker
+// test. The product's .traffic importer never reads or selects these entries.
+function separateModelFixture(configuration) {
+  const bytes = readFileSync(configuration); let offset = 15;
+  const number = () => { const result = Number(bytes.readBigUInt64LE(offset)); offset += 8; return result; };
+  if (bytes.subarray(0,15).toString() !== 'TRAFFIC_SETUP\r\n' || number() !== 1) throw new Error('Invalid test archive');
+  const count = number(), entries = {};
+  for (let index = 0; index < count; index++) {
+    const keyLength = number(), size = number(); number();
+    const key = bytes.subarray(offset, offset + keyLength).toString(); offset += keyLength;
+    entries[key] = bytes.subarray(offset, offset + size); offset += size;
+  }
+  if (!entries.model || !entries['model.sidecar']) throw new Error('Separate model test fixtures are missing');
+  return { model: entries.model, metadata: entries['model.sidecar'] };
+}
+module.exports = { configurationFixture, separateModelFixture };

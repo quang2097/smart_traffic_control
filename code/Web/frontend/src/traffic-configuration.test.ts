@@ -48,13 +48,21 @@ test('invalid map runs and camera/light bindings are rejected', () => {
   assert.throws(() => readTrafficConfiguration(bundle(changed('settings', settings.replace('region.1.id "3"', 'region.1.id "99"')))));
   assert.throws(() => readTrafficConfiguration(bundle(changed('settings', settings + 'seed_ "99"\n'))));
 });
-test('referenced machine paths are never read and bundled model use is explicit', () => {
+test('model paths, enabled flags and bundled weights never load AI through a scenario import', () => {
   const settings = String(entries[3][1]) + 'policy.enabled "1"\npolicy.loaded "1"\nmodel.filename "traffic_policy.pt"\npolicyPath_ "C:\\\\private\\\\model.pt"\n';
   const modelEntries = changed('settings', settings);
-  assert.throws(() => readTrafficConfiguration(bundle(modelEntries)), /tham chiếu/);
-  assert.equal(readTrafficConfiguration(bundle(modelEntries), false).policy, undefined);
+  assert.doesNotThrow(() => readTrafficConfiguration(bundle(modelEntries)));
   const complete = [...modelEntries, ['model', new Uint8Array([0, 1, 2, 255])], ['model.sidecar', '{}']] as [string, string | Uint8Array][];
-  assert.deepEqual([...readTrafficConfiguration(bundle(complete)).policy!.bytes], [0, 1, 2, 255]);
+  const result = readTrafficConfiguration(bundle(complete));
+  assert.equal('policy' in result, false); assert.equal('metadata' in result, false);
   const unsafe = complete.map(([key, value]) => [key, key === 'settings' ? settings.replace('traffic_policy.pt', '../escape.pt') : value] as [string, string | Uint8Array]);
-  assert.throws(() => readTrafficConfiguration(bundle(unsafe)), /Tên mô hình/);
+  assert.doesNotThrow(() => readTrafficConfiguration(bundle(unsafe)));
+});
+
+test('scenario imports ignore optional model data and metadata', () => {
+  const settings = String(entries[3][1]) + 'policy.enabled "0"\nmodel.filename "traffic_policy.onnx"\n';
+  const complete = [...changed('settings', settings), ['model', new Uint8Array([1, 2, 3])], ['model.data', new Uint8Array([4])], ['model.sidecar', 'not executable metadata']] as [string, string | Uint8Array][];
+  const saved = readTrafficConfiguration(bundle(complete));
+  assert.deepEqual(saved.summary, { nodes: 2, roads: 1, lights: 2, groups: 2 });
+  assert.equal('policy' in saved, false);
 });

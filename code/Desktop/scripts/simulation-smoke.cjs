@@ -206,10 +206,57 @@ app.whenReady().then(async () => {
         const message = await evaluate(`document.querySelector('#sim-configuration-status').textContent`);
         assert.ok(message.includes('Đã nạp ở trạng thái tạm dừng'), message + ' / ' + await evaluate(`document.querySelector('#sim-status').textContent`));
         assert.equal(await evaluate(`document.querySelector('#sim-metrics strong').textContent`), '0.0s');
+        if (basename(configuration) === 'simulation.traffic') {
+          assert.equal(await evaluate(`document.querySelector('#sim-configuration-policy')`), null, 'Scenario import has no model-loading toggle');
+          assert.equal(await evaluate(`document.querySelector('#sim-control-mode').value`), 'fixed');
+          assert.ok(await evaluate(`document.querySelector('#sim-ai-state').textContent.includes('chu kỳ cố định')`));
+          const fixture = require('./configuration-fixture.cjs').separateModelFixture(configuration);
+          const modelFile = join(configDir, 'separate-model.onnx'), metadataFile = join(configDir, 'separate-model.json');
+          writeFileSync(modelFile, fixture.model); writeFileSync(metadataFile, fixture.metadata);
+          await evaluate(`document.querySelector('#sim-control-mode').value='ai';document.querySelector('#sim-control-mode').dispatchEvent(new Event('change'))`);
+          for (const [selector, file] of [['#sim-ai-file',modelFile],['#sim-ai-json',metadataFile]]) {
+            const { root } = await window.webContents.debugger.sendCommand('DOM.getDocument');
+            const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
+            await window.webContents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId, files: [file] });
+          }
+          await evaluate(`document.querySelector('#sim-ai-apply').click()`);
+          await wait(`!document.querySelector('#sim-ai-apply').disabled`);
+          assert.ok(await evaluate(`document.querySelector('#sim-ai-feedback').textContent.includes('AI đã sẵn sàng')`), await evaluate(`document.querySelector('#sim-ai-feedback').textContent`));
+          assert.ok(await evaluate(`document.querySelector('#demo-controller').textContent.includes('Mô hình AI')`));
+          assert.equal(await evaluate(`document.querySelector('#demo-ai-decisions').open`), true);
+          assert.equal(await evaluate(`document.querySelector('#demo-wokwi').open`), false, 'Wokwi is optional for AI on the map');
+          for (const width of [320, 1360]) {
+            window.setContentSize(width, 1000);
+            await new Promise(resolve => setTimeout(resolve,100));
+            assert.equal(await evaluate(`document.documentElement.scrollWidth > innerWidth`), false, `AI controls do not overflow at ${width}`);
+          }
+        }
         for (let step = 1; step <= 3; step++) {
           await wait(`!document.querySelector('#sim-step').disabled`);
           await evaluate(`document.querySelector('#sim-step').click()`);
           await wait(`document.querySelector('#sim-metrics strong').textContent==='${step}.0s'`);
+        }
+        if (basename(configuration) === 'simulation.traffic') {
+          // The model must wait through Native's initial all-red safety period.
+          for (let step = 4; step <= 20 && !await evaluate(`!!document.querySelector('#demo-decision .ai-decision-row')`); step++) {
+            await wait(`!document.querySelector('#sim-step').disabled`);
+            await evaluate(`document.querySelector('#sim-step').click()`);
+            await wait(`document.querySelector('#sim-metrics strong').textContent==='${step}.0s'`);
+          }
+          assert.ok(await evaluate(`document.querySelector('#demo-decision .ai-decision-row')`), 'The separate model produces real decisions');
+          await evaluate(`document.querySelector('#sim-control-mode').value='fixed';document.querySelector('#sim-control-mode').dispatchEvent(new Event('change'));[4,5,6,7].forEach((seconds,group)=>{document.querySelector('[data-fixed-green="'+group+'"]').value=seconds});document.querySelector('#sim-fixed-tg').value='1';document.querySelector('#sim-fixed-yellow').value='1';document.querySelector('#sim-fixed-red').value='1';document.querySelector('#sim-fixed-red').dispatchEvent(new Event('input'));document.querySelector('#sim-fixed-apply').click()`);
+          await wait(`document.querySelector('dialog[open] .danger')`);
+          await evaluate(`document.querySelector('dialog[open] .danger').click()`);
+          await wait(`document.querySelector('#sim-ai-state').textContent.includes('thời gian bạn đặt trên web') && !document.querySelector('#sim-step').disabled`);
+          assert.equal(await evaluate(`document.querySelector('#sim-metrics strong').textContent`), '0.0s');
+          assert.ok(await evaluate(`document.querySelector('#demo-controller').textContent.includes('Chu kỳ cố định')`));
+          assert.deepEqual(await evaluate(`[...document.querySelectorAll('#demo-lamps .demo-lamp')].map(lamp=>lamp.dataset.phase)`), ['0','0','0','0'], 'Manual timing starts in all-red clearance');
+          for (let second = 1; second <= 2; second++) {
+            await evaluate(`document.querySelector('#sim-step').click()`);
+            await wait(`document.querySelector('#sim-metrics strong').textContent==='${second}.0s' && !document.querySelector('#sim-step').disabled`);
+          }
+          assert.deepEqual(await evaluate(`[...document.querySelectorAll('#demo-lamps .demo-lamp')].map(lamp=>lamp.dataset.phase)`), ['2','0','0','0'], 'The manually configured first group turns green');
+          console.log('PASS controllers: scenario-only import, separate AI file, real inference, manual website timers and Native clearance');
         }
         await wait(`!document.querySelector('#sim-release').disabled`);
         await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);

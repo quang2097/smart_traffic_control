@@ -17,6 +17,17 @@
 .demo-entry span { color: var(--muted); font-size: .875rem; }
 .demo-entry .primary { width: auto; margin: 0; padding-inline: 1.15rem; }
 .demo-entry > p { flex-basis: 100%; margin: 0; }
+.demo-ai-setup { margin-block: 1rem; }
+.demo-ai-setup h3, .sim-viewer > h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+.demo-ai-setup label { display: grid; gap: .4rem; min-width: 0; }
+.demo-ai-setup select { width: 100%; min-width: 0; }
+.sim-fixed-groups, .sim-fixed-common { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-block: .75rem; }
+.sim-fixed-groups input, .sim-fixed-common input { width: 100%; min-width: 0; }
+.demo-ai-setup input[type="file"] { width: 100%; min-width: 0; }
+#sim-ai-state { font-weight: 600; }
+.demo-ai-setup[data-mode="ai"] #sim-ai-state { color: var(--accent); }
+#sim-ai-feedback { overflow-wrap: anywhere; }
+#demo-wokwi > summary, .demo-comparison-options > summary { font-weight: 600; cursor: pointer; }
 .demo-live-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
 .demo-live-layout > *, .demo-insights > * { min-width: 0; }
 .demo-live-layout .sim-toolbar:first-child { margin-top: 0; }

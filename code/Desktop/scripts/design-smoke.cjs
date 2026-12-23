@@ -101,7 +101,9 @@ app.whenReady().then(async () => {
         }
         if (width === 390 && ['ai','simulation','devices'].includes(route)) await capture(`${route}-390`);
         if (width === 390 && route === 'simulation') {
-          assert.ok(await evaluate(`document.querySelector('#sim-preview').getBoundingClientRect().bottom < innerHeight`), 'Prepared scenario preview fits in the first viewport with drawer navigation');
+          assert.ok(await evaluate(`document.querySelector('#sim-example').getBoundingClientRect().bottom < innerHeight`), 'The scenario action is visible before the map preview');
+          assert.ok(await evaluate(`document.querySelector('#sim-ai-state').getBoundingClientRect().bottom < innerHeight`), 'The next AI step is visible without opening advanced settings');
+          assert.equal(await evaluate(`document.querySelector('#sim-ai-controls').hidden`), true, 'Model inputs appear after choosing a scenario');
           await evaluate(`document.querySelector('#sim-configuration').hidden=false`);
           assert.equal(await evaluate(`document.documentElement.scrollWidth>innerWidth`), false, 'Configuration import has no mobile overflow');
           await capture('simulation-import-390');

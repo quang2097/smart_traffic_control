@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { runtimeBuildIsCurrent } from '../Simulation/scripts/build-inputs.mjs';
+import { demoAlreadyRunning } from './demo-port.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const backend = join(root, 'Web/backend');
 const setup = process.argv.includes('--setup'), check = process.argv.includes('--check');
@@ -20,8 +21,12 @@ async function run(command, args, cwd = root) {
 const npm = (args, cwd) => process.platform === 'win32' ? run('cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], cwd) : run('npm', args, cwd);
 process.on('SIGINT', () => child?.kill('SIGINT'));
 process.on('SIGTERM', () => child?.kill('SIGTERM'));
-try {
+async function main() {
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Install Node.js 24 LTS or newer.');
+  if (!check && await demoAlreadyRunning({ setup })) {
+    console.log('Smart Traffic is already running at http://localhost:3000. Open that page; no second server was started. To restart, stop the existing instance in its original terminal first.');
+    return;
+  }
   if (setup) {
     env.SEED_ROLE = 'admin';
     for (const directory of ['Web/frontend', 'Web/backend']) await npm(['ci'], join(root, directory));
@@ -55,4 +60,5 @@ try {
     console.log(`Ready: database, Native scenario ${example.scenario.version}${example.input.policy ? ', reviewed policy load and inference' : '. Fixed timing only; no reviewed deployment policy configured'}.`);
   } finally { await runtime.close(); }
   if (!check) { console.log('Open http://localhost:3000 — one origin for the website and API. Ctrl+C stops the application; the database volume is preserved.'); await run(process.execPath, ['dist/server.js'], backend); }
-} catch (error) { console.error(error.message); process.exitCode = 1; }
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
