@@ -106,7 +106,7 @@ function render() {
     account: "Trung tâm điều khiển.",
   };
   const subtitles = {
-    login: "Đăng nhập để tiếp tục với Smart Traffic.",
+    login: "Đăng nhập bằng tài khoản được cấp để theo dõi đèn giao thông và chạy thử mô phỏng AI.",
     forgot: "Bước 1 / 3 · Xác định tài khoản. Mã tài khoản được cấp khi tạo tài khoản; liên hệ quản trị viên nếu bạn không còn mã.",
     otp: "Bước 2 / 3 · Xác thực email. Mã gồm 6 chữ số, có hiệu lực 5 phút và chỉ dùng được một lần.",
     reset: "Bước 3 / 3 · Chọn mật khẩu mới có ít nhất 12 ký tự.",
@@ -129,7 +129,7 @@ function render() {
     if (setup) setup.open = false;
   }
   if (mode === 'login') {
-    root.querySelector('#auth-form')!.insertAdjacentHTML('afterend', '<details class="project-overview"><summary>Về hệ thống Smart Traffic</summary><p>Giám sát tín hiệu và kết nối bộ điều khiển Wokwi. Quản trị viên có thể cấu hình nút giao, quản lý bộ điều khiển ESP32 và cấp tài khoản.</p><p>Khu vực Thử nghiệm cung cấp mô phỏng điều khiển AI và phân tích video.</p></details>');
+    root.querySelector('#auth-form')!.insertAdjacentHTML('afterend', '<details class="project-overview"><summary>Hệ thống này gồm những gì?</summary><p><strong>1. Giám sát & cấu hình đèn:</strong> Theo dõi màu đèn Xanh / Vàng / Đỏ, đổi thời gian chu kỳ và lưu lịch sử nút giao.</p><p><strong>2. Kết nối ESP32 / Wokwi:</strong> Điều khiển mô hình đèn LED nhúng đồng bộ pha an toàn.</p><p><strong>3. Thử nghiệm AI:</strong> Chạy mô phỏng ngã tư thông minh và phân loại mật độ giao thông từ video bằng YOLO.</p></details>');
   }
   document.querySelector("#forgot")?.addEventListener("click", () => {
     changingAccount = false;

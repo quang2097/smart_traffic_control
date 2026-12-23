@@ -86,26 +86,26 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     return;
   }
   const options = [
-    ["duration", "Thời lượng (giây)", 600, 10, 7200],
-    ["seed", "Seed", 42, 0, 4294967295],
-    ["scale", "Mét / pixel", 1, 0.01, 100],
-    ["maxVehicles", "Giới hạn xe", 300, 1, 1000],
-    ["decisionInterval", "Khoảng quyết định (giây)", 5, 0.1, 60],
-    ["cameraRange", "Tầm camera (m)", 80, 1, 2000],
-    ["shortLimit", "Ngưỡng ngắn (m)", 20, 0, 2000],
-    ["moderateLimit", "Ngưỡng vừa (m)", 60, 1, 2000],
-    ["maxRed", "Đỏ tối đa · 0 để tắt (giây)", 60, 0, 3600],
-    ["tg", "Tg trước chuyển pha (giây)", 0, 0, 120],
+    ["duration", "Thời lượng mô phỏng (giây)", 600, 10, 7200],
+    ["seed", "Mã ngẫu nhiên (Seed)", 42, 0, 4294967295],
+    ["scale", "Tỷ lệ bản đồ (mét / pixel)", 1, 0.01, 100],
+    ["maxVehicles", "Số xe tối đa trên bản đồ", 300, 1, 1000],
+    ["decisionInterval", "Chu kỳ AI ra quyết định (giây)", 5, 0.1, 60],
+    ["cameraRange", "Tầm quét camera (m)", 80, 1, 2000],
+    ["shortLimit", "Ngưỡng hàng xe ngắn (m)", 20, 0, 2000],
+    ["moderateLimit", "Ngưỡng hàng xe trung bình (m)", 60, 1, 2000],
+    ["maxRed", "Đèn đỏ tối đa · 0 để tắt (giây)", 60, 0, 3600],
+    ["tg", "Độ trễ chuyển pha · Tg (giây)", 0, 0, 120],
     ["speedFactor", "Hệ số tốc độ xe", 1, 0.1, 5],
     ["roadSpeedLimit", "Giới hạn tốc độ · 0 mặc định (m/s)", 0, 0, 50],
-    ["openJunctionTimeout", "Thời gian xóa xe kẹt (giây)", 3, 1, 3600],
-    ["tr", "Tr · đỏ toàn phần (giây)", 20, 0.1, 120],
-    ["yellow", "Vàng (giây)", 3, 0.1, 30],
-    ["minGreen", "Xanh tối thiểu (giây)", 5, 0, 120],
-    ["minRate", "Sinh xe tối thiểu / giây", 0.02, 0.001, 10],
-    ["maxRate", "Sinh xe tối đa / giây", 1.5, 0.001, 10],
+    ["openJunctionTimeout", "Tự giải phóng xe kẹt sau (giây)", 3, 1, 3600],
+    ["tr", "Đỏ toàn phần khi đổi pha · Tr (giây)", 20, 0.1, 120],
+    ["yellow", "Thời gian đèn vàng (giây)", 3, 0.1, 30],
+    ["minGreen", "Đèn xanh tối thiểu (giây)", 5, 0, 120],
+    ["minRate", "Lưu lượng tối thiểu (xe/giây)", 0.02, 0.001, 10],
+    ["maxRate", "Lưu lượng tối đa (xe/giây)", 1.5, 0.001, 10],
   ] as const;
-  host.innerHTML = `<div class="sim-heading"><div><span class="ai-kicker">THỬ NGHIỆM · MÔ PHỎNG</span><h3>Mô phỏng từ bản đồ</h3><p>${local ? "Tính toán trên máy tính này" : "Tính toán trên máy chủ đã kết nối"}.</p></div><span class="role">${desktop ? "Desktop · Cục bộ" : local ? "Trình duyệt · Companion cục bộ" : "Android · Máy chủ"}</span></div><p class="simulation-note">Mô phỏng Native. Quản trị viên có thể liên kết demo với ESP32 đã đăng ký. Chọn đúng bộ PNG, .nodes và .signals đã lưu; màn hình này không chỉnh sửa bản đồ.</p>${local && !desktop ? '<details class="sim-companion"><summary>Kết nối runtime trên máy tính</summary><p>Trong thư mục Simulation, chạy <code>npm start</code>, rồi nhập mã kết nối in trong terminal. Trang web từ máy chủ khác cần được thêm vào SIMULATION_WEB_ORIGINS của companion.</p><label>Mã kết nối cục bộ<input id="sim-token" type="password" autocomplete="off"></label><button type="button" id="sim-check">Kiểm tra companion</button><p id="sim-connection" role="status"></p></details>' : ""}${role !== "admin" ? "<p>Bạn cần tài khoản quản trị viên để nạp policy và sử dụng không gian mô phỏng.</p>" : ""}<form id="sim-form"><div class="sim-files"><label>Bản đồ PNG<input id="sim-map" type="file" accept=".png,image/png" required></label><label>Mạng nút .nodes<input id="sim-nodes" type="file" accept=".nodes" required></label><label>Tín hiệu .signals<input id="sim-signals" type="file" accept=".signals" required></label><label>Bộ điều khiển<select id="sim-controller"><option value="saved">Thời gian đèn đã lưu trong .signals</option><option value="policy">Chính sách điều khiển bản đồ tương thích</option></select></label><label>Policy .pt / .pth / .onnx<input id="sim-policy" type="file" accept=".pt,.pth,.onnx" disabled></label><label>Metadata (tùy chọn)<input id="sim-metadata" type="file" accept=".json,application/json" disabled></label></div><p class="muted">Chỉ nạp checkpoint đáng tin cậy. traffic_policy.pt / traffic_policy.onnx từ notebook mới được nhận dạng tự động. Hợp đồng nhúng và metadata phải khớp; metadata cũ chỉ có chuẩn hóa là thông tin tham khảo. PPO .zip trong Train dùng hợp đồng khác.</p><details><summary>Thông số nâng cao & tương thích mô hình</summary><p class="muted">Chế độ thời gian đã lưu giữ nguyên kế hoạch trong .signals. Policy hỗ trợ 2–64 nhóm, hàng chờ theo camera, lịch sử xanh và quyết định sau Tr. Model mới tự khôi phục thông số điều khiển đã nhúng; model cũ cần cấu hình giống lúc huấn luyện.</p><div class="sim-settings">${options.map(([key, label, value, min, max]) => `<label>${label}<input type="number" name="${key}" value="${value}" min="${min}" max="${max}" step="${["seed", "maxVehicles"].includes(key) ? "1" : "any"}" required></label>`).join("")}<label>Nhóm đèn theo ID (tùy chọn)<input name="groups" placeholder="0,0,1,1" pattern="[0-9]+(,[0-9]+)*"><span class="muted">Nhóm 0–63. Bỏ trống: dùng nhóm trong .signals hoặc hướng OUT.</span></label><label>Thứ tự nhóm<select name="groupOrder"><option value="free">Tự do</option><option value="fixed">Cố định</option></select></label><label class="check"><input type="checkbox" name="removeStoppedOpenJunctions"> Xóa xe dừng kẹt trong nút giao mở</label></div></details><button class="primary" id="sim-load" type="submit" ${role !== "admin" ? "disabled" : ""}>Nạp mô phỏng · bắt đầu ở trạng thái tạm dừng</button></form><p id="sim-status" role="status" aria-live="polite">Chọn bộ tệp mô phỏng để bắt đầu.</p><div class="sim-toolbar"><button type="button" id="sim-play" disabled>Phát</button><button type="button" id="sim-step" disabled>Tiến 1 giây</button><button type="button" id="sim-reset" disabled>Đặt lại cùng seed</button><button type="button" id="sim-release" disabled>Đóng mô phỏng</button><label>Tốc độ<select id="sim-speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label><button type="button" id="sim-export" disabled>Xuất kết quả JSON</button></div><div class="sim-viewport"><canvas id="sim-canvas" width="1000" height="650" aria-label="Bản đồ, nút, phương tiện và tín hiệu từ engine mô phỏng"></canvas><p id="sim-empty">Bản đồ và phương tiện sẽ hiển thị tại đây.</p></div><div class="sim-toolbar"><button type="button" id="sim-zoom-in" aria-label="Phóng to bản đồ">+</button><button type="button" id="sim-zoom-out" aria-label="Thu nhỏ bản đồ">−</button><button type="button" id="sim-fit">Vừa khung</button><label class="check"><input id="sim-show-nodes" type="checkbox" checked> Hiện nút</label><span class="muted">Kéo để di chuyển bản đồ · đỏ / vàng / xanh là trạng thái mô phỏng.</span></div><div id="sim-metrics" class="sim-metrics"></div><div id="sim-groups" class="sim-groups"></div>`;
+  host.innerHTML = `<div class="sim-heading"><div><span class="ai-kicker">THỬ NGHIỆM · MÔ PHỎNG</span><h3>Mô phỏng từ bản đồ</h3><p>${local ? "Tính toán trên máy tính này" : "Tính toán trên máy chủ đã kết nối"}.</p></div><span class="role">${desktop ? "Desktop · Cục bộ" : local ? "Trình duyệt · Companion cục bộ" : "Android · Máy chủ"}</span></div><p class="simulation-note">Mô phỏng Native. Quản trị viên có thể liên kết demo với ESP32 đã đăng ký. Chọn đúng bộ PNG, .nodes và .signals đã lưu; màn hình này không chỉnh sửa bản đồ.</p>${local && !desktop ? '<details class="sim-companion"><summary>Kết nối runtime trên máy tính</summary><p>Trong thư mục Simulation, chạy <code>npm start</code>, rồi nhập mã kết nối in trong terminal. Trang web từ máy chủ khác cần được thêm vào SIMULATION_WEB_ORIGINS của companion.</p><label>Mã kết nối cục bộ<input id="sim-token" type="password" autocomplete="off"></label><button type="button" id="sim-check">Kiểm tra companion</button><p id="sim-connection" role="status"></p></details>' : ""}${role !== "admin" ? "<p>Bạn cần tài khoản quản trị viên để nạp policy và sử dụng không gian mô phỏng.</p>" : ""}<form id="sim-form"><div class="sim-files"><label>Bản đồ PNG<input id="sim-map" type="file" accept=".png,image/png" required></label><label>Mạng nút .nodes<input id="sim-nodes" type="file" accept=".nodes" required></label><label>Tín hiệu .signals<input id="sim-signals" type="file" accept=".signals" required></label><label>Bộ điều khiển<select id="sim-controller"><option value="saved">Chu kỳ đèn cố định (trong .signals)</option><option value="policy">Mô hình AI điều khiển đèn (.pt / .onnx)</option></select></label><label>Mô hình AI (.pt / .pth / .onnx)<input id="sim-policy" type="file" accept=".pt,.pth,.onnx" disabled></label><label>Tệp thông tin model JSON (tùy chọn)<input id="sim-metadata" type="file" accept=".json,application/json" disabled></label></div><p class="muted">Chỉ nạp checkpoint đáng tin cậy. traffic_policy.pt / traffic_policy.onnx từ notebook mới được nhận dạng tự động. Hợp đồng nhúng và metadata phải khớp; metadata cũ chỉ có chuẩn hóa là thông tin tham khảo. PPO .zip trong Train dùng hợp đồng khác.</p><details><summary>Thông số nâng cao & tương thích mô hình</summary><p class="muted">Chế độ thời gian đã lưu giữ nguyên kế hoạch trong .signals. Policy hỗ trợ 2–64 nhóm, hàng chờ theo camera, lịch sử xanh và quyết định sau Tr. Model mới tự khôi phục thông số điều khiển đã nhúng; model cũ cần cấu hình giống lúc huấn luyện.</p><div class="sim-settings">${options.map(([key, label, value, min, max]) => `<label>${label}<input type="number" name="${key}" value="${value}" min="${min}" max="${max}" step="${["seed", "maxVehicles"].includes(key) ? "1" : "any"}" required></label>`).join("")}<label>Nhóm đèn theo ID (tùy chọn)<input name="groups" placeholder="0,0,1,1" pattern="[0-9]+(,[0-9]+)*"><span class="muted">Nhóm 0–63. Bỏ trống: dùng nhóm trong .signals hoặc hướng OUT.</span></label><label>Thứ tự nhóm<select name="groupOrder"><option value="free">Tự do</option><option value="fixed">Cố định</option></select></label><label class="check"><input type="checkbox" name="removeStoppedOpenJunctions"> Xóa xe dừng kẹt trong nút giao mở</label></div></details><button class="primary" id="sim-load" type="submit" ${role !== "admin" ? "disabled" : ""}>Nạp mô phỏng</button></form><p id="sim-status" role="status" aria-live="polite">Chọn bộ tệp mô phỏng để bắt đầu.</p><div class="sim-toolbar"><button type="button" id="sim-play" disabled>Phát</button><button type="button" id="sim-step" disabled>Tiến 1 giây</button><button type="button" id="sim-reset" title="Đặt lại về 0 giây với cùng mã ngẫu nhiên (seed)" disabled>Chạy lại từ đầu</button><button type="button" id="sim-release" disabled>Đóng mô phỏng</button><label title="Tốc độ cố định 1× khi chạy trên máy chủ hoặc đang kết nối Wokwi">Tốc độ<select id="sim-speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label><button type="button" id="sim-export" disabled>Xuất kết quả JSON</button></div><div class="sim-viewport"><canvas id="sim-canvas" width="1000" height="650" aria-label="Bản đồ, nút, phương tiện và tín hiệu từ engine mô phỏng"></canvas><p id="sim-empty">Bản đồ và phương tiện sẽ hiển thị tại đây.</p></div><div class="sim-toolbar"><button type="button" id="sim-zoom-in" aria-label="Phóng to bản đồ">+</button><button type="button" id="sim-zoom-out" aria-label="Thu nhỏ bản đồ">−</button><button type="button" id="sim-fit">Vừa khung</button><label class="check"><input id="sim-show-nodes" type="checkbox" checked> Hiện nút mạng đường</label><span class="muted">Kéo để di chuyển bản đồ · đỏ / vàng / xanh là trạng thái mô phỏng.</span></div><div id="sim-metrics" class="sim-metrics"></div><div id="sim-groups" class="sim-groups"></div>`;
   const setup = document.createElement('details'); setup.id = 'sim-setup'; setup.className = 'surface-card'; setup.open = true;
   setup.innerHTML = '<summary id="sim-scenario-summary">Chuẩn bị kịch bản mô phỏng</summary>';
   host.querySelector('#sim-form')!.before(setup);
@@ -115,10 +115,10 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   const viewer = document.createElement('section'); viewer.className = 'sim-viewer'; viewer.setAttribute('aria-label', 'Bản đồ và điều khiển');
   host.querySelector('.sim-toolbar')!.before(viewer);
   for (const node of [...host.querySelectorAll('.sim-toolbar,.sim-viewport,#sim-metrics')]) viewer.append(node);
-  viewer.querySelector('.sim-toolbar')!.insertAdjacentHTML('beforeend', '<button type="button" id="sim-interact" aria-pressed="false">Tương tác bản đồ</button><button type="button" id="sim-expand" aria-pressed="false">Mở rộng bản đồ</button>');
+  viewer.querySelector('.sim-toolbar')!.insertAdjacentHTML('beforeend', '<button type="button" id="sim-interact" aria-pressed="false" title="Dùng trên màn hình cảm ứng để vuốt kéo bản đồ thay vì cuộn trang">Khóa cuộn (cảm ứng)</button><button type="button" id="sim-expand" aria-pressed="false">Mở rộng bản đồ</button>');
   const groupsDetails = document.createElement('details'); groupsDetails.className = 'sim-group-details'; groupsDetails.innerHTML = '<summary>Chi tiết các nhóm tín hiệu</summary>'; host.querySelector('#sim-groups')!.before(groupsDetails); groupsDetails.append(host.querySelector('#sim-groups')!);
-  host.querySelector('.sim-heading h3')!.textContent = 'Một nút giao. Từng quyết định rõ ràng.';
-  host.querySelector('.ai-kicker')!.textContent = 'KỊCH BẢN → AI → ESP32 → KẾT QUẢ';
+  host.querySelector('.sim-heading h3')!.textContent = 'Mô phỏng điều khiển đèn bằng AI';
+  host.querySelector('.ai-kicker')!.textContent = 'MÔ PHỎNG NGÃ TƯ THÔNG MINH';
   const note = host.querySelector<HTMLElement>('.simulation-note')!;
   note.className = 'field-help';
   note.textContent = 'Hàng chờ từ camera mô phỏng → mô hình trên máy chủ → bộ điều khiển Native → bốn cụm đèn ESP32.';
@@ -130,9 +130,9 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   setup.querySelector('summary')!.textContent = 'Thiết lập nâng cao · nhập kịch bản hoặc mô hình riêng';
   viewer.after(setup);
   const entry = document.createElement('section'); entry.className = 'demo-entry';
-  entry.innerHTML = '<div><strong>Nút giao bốn nhóm</strong><span>Ví dụ có sẵn · 120 giây · hạt giống 42</span></div><button type="button" class="primary" id="sim-example">Nạp ví dụ</button><p id="sim-example-status" class="field-help" role="status">Nạp bản đồ và kế hoạch đèn cùng phiên bản, không cần tìm tệp.</p>';
+  entry.innerHTML = '<div><strong>Bắt đầu nhanh · Ngã tư 4 hướng mẫu</strong><span>Chạy thử kịch bản 120 giây để xem AI điều chỉnh pha đèn, không cần chuẩn bị tệp.</span></div><button type="button" class="primary" id="sim-example">Chạy kịch bản mẫu</button><p id="sim-example-status" class="field-help" role="status">Đã kèm sẵn bản đồ và cấu hình đèn mẫu.</p>';
   viewer.before(entry);
-  entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', '<button type="button" id="sim-config-open">Nhập cấu hình .traffic</button>');
+  entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', '<button type="button" id="sim-config-open">Nhập tệp .traffic</button>');
   const configurationPanel = document.createElement('section');
   configurationPanel.id = 'sim-configuration'; configurationPanel.className = 'surface-card'; configurationPanel.hidden = true;
   configurationPanel.innerHTML = '<h3>Nhập cấu hình từ Traffic Lab</h3><label>Tệp cấu hình .traffic<input id="sim-configuration-file" type="file" accept=".traffic"></label><label class="check"><input id="sim-configuration-policy" type="checkbox" checked> Nạp kèm mô hình nếu được bật trong cấu hình</label><p class="field-help">Khôi phục bản đồ, đường/làn, nhóm tín hiệu và thông số mô phỏng được hỗ trợ. Mô hình phải được đóng gói trong tệp và có nguồn tin cậy.</p><details><summary>Phạm vi khôi phục</summary><p class="field-help">Giữ nguyên mạng đường và tín hiệu; nạp seed, giới hạn xe, camera, nhu cầu và các timer tương thích. Tùy chọn biên tập, phân bố loại xe và thiết lập huấn luyện của Traffic Lab không được áp dụng trong giao diện web. Tệp tối đa 128 MB.</p></details><button type="button" id="sim-configuration-load" disabled>Nạp cấu hình</button><p id="sim-configuration-status" role="status" aria-live="polite"></p>';
@@ -142,9 +142,9 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   void preparePreview(host.querySelector('#sim-preview')!);
   host.querySelector('#sim-empty')!.textContent = 'Bản xem trước · nạp ví dụ để chạy giao thông';
   host.querySelector<HTMLInputElement>('#sim-show-nodes')!.checked = false;
-  host.querySelector('#sim-show-nodes')!.closest('label')!.insertAdjacentHTML('beforebegin', '<label class="check"><input id="sim-show-groups" type="checkbox" checked> Nhãn nhóm đèn</label>');
+  host.querySelector('#sim-show-nodes')!.closest('label')!.insertAdjacentHTML('beforebegin', '<label class="check"><input id="sim-show-groups" type="checkbox"> Nhãn nhóm đèn</label>');
   const settings = host.querySelector<HTMLElement>('.sim-settings')!;
-  settings.insertAdjacentHTML('beforebegin', '<p class="muted">Viền xanh đánh dấu thông số engine trả về sau khi nạp. Đặt lại từng nhóm khi cần thử cấu hình khác.</p>');
+  settings.insertAdjacentHTML('beforebegin', '<p class="muted">Vạch đậm bên trái đánh dấu thông số được khôi phục từ mô hình hoặc cấu hình.</p>');
   for (const [title, keys] of [
     ['Kịch bản & sinh xe', ['duration','seed','scale','maxVehicles','minRate','maxRate']],
     ['Tín hiệu & thời gian', ['decisionInterval','maxRed','tg','tr','yellow','minGreen']],
@@ -167,7 +167,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   let filesValid = false, setupBusy = false, exampleLoading = false, configurationLoading = false;
   const fileSummary = () => {
     const required = ['sim-map','sim-nodes','sim-signals', ...(el<HTMLSelectElement>('sim-controller').value === 'policy' ? ['sim-policy'] : [])];
-    const labels: Record<string,string> = { 'sim-map': 'Bản đồ PNG (12 MB)', 'sim-nodes': 'Mạng nút (2 MB)', 'sim-signals': 'Tín hiệu (1 MB)', 'sim-policy': 'Chính sách (100 MB)' };
+    const labels: Record<string,string> = { 'sim-map': 'Bản đồ PNG (12 MB)', 'sim-nodes': 'Mạng nút (2 MB)', 'sim-signals': 'Tín hiệu (1 MB)', 'sim-policy': 'Mô hình AI (100 MB)' };
     const limits: Record<string,number> = {'sim-map':12*1024*1024,'sim-nodes':2*1024*1024,'sim-signals':1024*1024,'sim-policy':100*1024*1024};
     filesValid = required.every(id => { const file=el<HTMLInputElement>(id).files?.[0]; return file && file.size>0 && file.size<=limits[id]; });
     el<HTMLButtonElement>('sim-load').disabled = setupBusy || role !== 'admin' || !filesValid;
@@ -176,7 +176,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     if (stems.every(Boolean) && new Set(stems).size>1) el('sim-file-summary').textContent += ' · Tên tệp khác nhau: hãy kiểm tra cùng kịch bản. Nội dung được engine xác minh khi mở.';
   };
   for (const field of host.querySelectorAll<HTMLInputElement>('.sim-files input')) field.addEventListener('change', fileSummary);
-  el('sim-interact').onclick = () => { const active = viewer.classList.toggle('is-interacting'); el('sim-interact').setAttribute('aria-pressed', String(active)); el('sim-interact').textContent = active ? 'Xong tương tác · cuộn trang' : 'Tương tác bản đồ'; };
+  el('sim-interact').onclick = () => { const active = viewer.classList.toggle('is-interacting'); el('sim-interact').setAttribute('aria-pressed', String(active)); el('sim-interact').textContent = active ? 'Mở khóa cuộn trang' : 'Khóa cuộn (cảm ứng)'; };
   el('sim-expand').onclick = () => { const expanded = viewer.classList.toggle('is-expanded'); el('sim-expand').setAttribute('aria-pressed', String(expanded)); el('sim-expand').textContent = expanded ? 'Thu gọn bản đồ' : 'Mở rộng bản đồ'; };
   fileSummary();
   let serverMode = !desktop;
@@ -297,6 +297,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
               image = display;
               run = next;
               playing = Boolean(next.playing);
+              focusIntersection();
               present();
             } finally {
               busy = false;
@@ -308,6 +309,31 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   const layout = document.createElement('div'); layout.className = 'demo-live-layout';
   viewer.before(layout); layout.append(viewer);
   const insights = mountInsights(layout, { run: () => run, server: () => serverMode, playing: () => playing });
+  let hoveredGroup: number | null = null;
+  let hoverSource: 'panel' | 'canvas' | null = null;
+  const syncHoverCards = () => {
+    host.querySelectorAll<HTMLElement>('#demo-lamps .demo-lamp[data-group]').forEach(card => {
+      card.classList.toggle('is-highlighted', hoveredGroup !== null && Number(card.dataset.group) === hoveredGroup);
+    });
+  };
+  const setHoveredGroup = (group: number | null, source: 'panel' | 'canvas' | null) => {
+    if (hoveredGroup === group && hoverSource === source) return;
+    hoveredGroup = group;
+    hoverSource = group === null ? null : source;
+    syncHoverCards();
+    draw();
+  };
+  const lampPanel = host.querySelector<HTMLElement>('#demo-lamps')!;
+  lampPanel.addEventListener('pointerover', (event) => {
+    const card = (event.target as HTMLElement).closest<HTMLElement>('.demo-lamp[data-group]');
+    if (card) setHoveredGroup(Number(card.dataset.group), 'panel');
+  });
+  lampPanel.addEventListener('pointerout', (event) => {
+    const related = event.relatedTarget as Node | null;
+    if (!related || !lampPanel.contains(related)) {
+      if (hoverSource === 'panel') setHoveredGroup(null, null);
+    }
+  });
   host.insertAdjacentHTML('beforeend', '<details class="sim-inspector"><summary>Thông tin kỹ thuật & mã lần chạy</summary><p id="sim-run-details">Chưa có lần chạy.</p><button type="button" id="sim-copy-run">Sao chép mã lần chạy</button></details>');
   el('sim-copy-run').onclick = async () => {
     if (!run) return;
@@ -325,6 +351,23 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
         : "Tính toán cục bộ.",
     );
   };
+  const focusIntersection = () => {
+    if (!run || !run.state.signals.length) { zoom = 1; panX = 0; panY = 0; return; }
+    const s = run.state;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const l of s.signals) {
+      const x1 = l[1] / s.scale, y1 = l[2] / s.scale, x2 = l[3] / s.scale, y2 = l[4] / s.scale;
+      minX = Math.min(minX, x1, x2); maxX = Math.max(maxX, x1, x2);
+      minY = Math.min(minY, y1, y2); maxY = Math.max(maxY, y1, y2);
+    }
+    const fit = Math.min(canvas.width / s.width, canvas.height / s.height);
+    const span = Math.max(maxX - minX, maxY - minY, 20);
+    zoom = Math.max(1, Math.min(4, (Math.min(canvas.width, canvas.height) * 0.28) / (span * fit)));
+    const k = fit * zoom;
+    const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+    panX = (s.width / 2 - midX) * k;
+    panY = (s.height / 2 - midY) * k;
+  };
   const pause = () => {
     playing = false;
     el("sim-play").textContent = "Phát";
@@ -335,6 +378,8 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     generation++;
     pause();
     run = undefined;
+    hoveredGroup = null;
+    hoverSource = null;
     insights.update(); comparison.update();
     el('sim-preview').hidden = false;
     image = undefined;
@@ -378,11 +423,10 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     const s = run.state,
       fit = Math.min(canvas.width / s.width, canvas.height / s.height),
       k = fit * zoom;
+    const ox = (canvas.width - s.width * k) / 2 + panX;
+    const oy = (canvas.height - s.height * k) / 2 + panY;
     ctx.save();
-    ctx.translate(
-      (canvas.width - s.width * k) / 2 + panX,
-      (canvas.height - s.height * k) / 2 + panY,
-    );
+    ctx.translate(ox, oy);
     ctx.scale(k, k);
     ctx.drawImage(image, 0, 0, s.width, s.height);
     for (const v of s.vehicles) {
@@ -408,32 +452,170 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       );
       ctx.restore();
     }
-    const labeled = new Set<number>();
+    const phasePalette = ["#e24f42", "#edbb39", "#3cbe6b"];
     for (const light of s.signals) {
-      ctx.strokeStyle = ["#e24f42", "#edbb39", "#3cbe6b"][light[5]];
-      ctx.lineWidth = Math.max(2 / k, 0.8 / s.scale);
+      const color = phasePalette[light[5]] || "#94a3b8";
+      const active = hoveredGroup !== null && light[6] === hoveredGroup;
+      if (active) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.36;
+        ctx.lineWidth = Math.max(10 / k, 2.6 / s.scale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(light[1] / s.scale, light[2] / s.scale);
+        ctx.lineTo(light[3] / s.scale, light[4] / s.scale);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = active ? Math.max(4 / k, 1.3 / s.scale) : Math.max(2.5 / k, 0.9 / s.scale);
       ctx.beginPath();
       ctx.moveTo(light[1] / s.scale, light[2] / s.scale);
       ctx.lineTo(light[3] / s.scale, light[4] / s.scale);
       ctx.stroke();
-      if (el<HTMLInputElement>('sim-show-groups').checked && light[6] >= 0 && !labeled.has(light[6])) {
-        labeled.add(light[6]);
-        const text = `Nhóm ${light[6] + 1}`, x = (light[1] + light[3]) / (2 * s.scale) + 6 / k, y = (light[2] + light[4]) / (2 * s.scale);
-        ctx.font = `${12 / k}px system-ui`;
-        ctx.fillStyle = '#152e28'; ctx.fillRect(x - 3/k, y - 13/k, ctx.measureText(text).width + 6/k, 18/k);
-        ctx.fillStyle = '#ffffff'; ctx.fillText(text, x, y);
-      }
     }
-    if (el<HTMLInputElement>("sim-show-nodes").checked)
-      s.nodes.forEach((n, i) => {
-        ctx.fillStyle = n[2] ? "#86db9b" : n[3] ? "#be9dee" : "#f9e8af";
-        ctx.beginPath();
-        ctx.arc(n[0] / s.scale, n[1] / s.scale, 3 / k, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.font = `${11 / k}px Arial`;
-        ctx.fillText(String(i), n[0] / s.scale + 4 / k, n[1] / s.scale - 4 / k);
-      });
     ctx.restore();
+    const showNodes = el<HTMLInputElement>("sim-show-nodes").checked;
+    const showGroups = el<HTMLInputElement>('sim-show-groups').checked;
+    const sx = (wx: number) => ox + (wx / s.scale) * k;
+    const sy = (wy: number) => oy + (wy / s.scale) * k;
+    if (showNodes && s.nodes.length) {
+      ctx.save();
+      ctx.font = '600 10.5px system-ui';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      s.nodes.forEach((n, i) => {
+        const px = sx(n[0]), py = sy(n[1]);
+        ctx.fillStyle = n[2] ? '#15803d' : n[3] ? '#7c3aed' : '#b45309';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        const label = String(i);
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(label, px + 7, py);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(label, px + 7, py);
+      });
+      const items: [string, string][] = [['#15803d', 'Sinh xe'], ['#7c3aed', 'Đích'], ['#b45309', 'Điểm nối']];
+      ctx.font = '600 11px system-ui';
+      const padX = 9, dotR = 3.5, gap = 12, itemGap = 5;
+      const totalW = padX * 2 + items.reduce((sum, [, t], idx) => sum + dotR * 2 + itemGap + ctx.measureText(t).width + (idx ? gap : 0), 0);
+      ctx.fillStyle = 'rgba(17, 22, 31, 0.88)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, totalW, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+      let lx = 10 + padX;
+      for (const [color, text] of items) {
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(lx + dotR, 23, dotR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        lx += dotR * 2 + itemGap;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(text, lx, 23.5);
+        lx += ctx.measureText(text).width + gap;
+      }
+      ctx.restore();
+    }
+    if ((showGroups || hoveredGroup !== null) && s.signals.length) {
+      const scx = s.signals.reduce((sum, l) => sum + (sx(l[1]) + sx(l[3])) / 2, 0) / s.signals.length;
+      const scy = s.signals.reduce((sum, l) => sum + (sy(l[2]) + sy(l[4])) / 2, 0) / s.signals.length;
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      if (showGroups) {
+        let minSx = Infinity, maxSx = -Infinity, minSy = Infinity, maxSy = -Infinity;
+        for (const l of s.signals) {
+          const x1 = sx(l[1]), y1 = sy(l[2]), x2 = sx(l[3]), y2 = sy(l[4]);
+          minSx = Math.min(minSx, x1, x2); maxSx = Math.max(maxSx, x1, x2);
+          minSy = Math.min(minSy, y1, y2); maxSy = Math.max(maxSy, y1, y2);
+        }
+        const junctionSpanPx = Math.max(maxSx - minSx, maxSy - minSy);
+        if (junctionSpanPx >= 44) {
+          const labeled = new Set<number>();
+          const placed: { x: number; y: number }[] = [];
+          const r = Math.max(6, Math.min(9.5, junctionSpanPx * 0.085));
+          ctx.font = `700 ${Math.round(r * 1.15)}px system-ui`;
+          ctx.textAlign = 'center';
+          for (const light of s.signals) {
+            if (light[6] < 0 || labeled.has(light[6])) continue;
+            labeled.add(light[6]);
+            const x1 = sx(light[1]), y1 = sy(light[2]), x2 = sx(light[3]), y2 = sy(light[4]);
+            const smx = (x1 + x2) / 2, smy = (y1 + y2) / 2;
+            const bdx = x2 - x1, bdy = y2 - y1, blen = Math.hypot(bdx, bdy) || 1;
+            const tx = bdx / blen, ty = bdy / blen;
+            let nx = -bdy / blen, ny = bdx / blen;
+            if (nx * (scx - smx) + ny * (scy - smy) < 0) { nx = -nx; ny = -ny; }
+            const offset = r + 4;
+            const baseX = smx + nx * offset, baseY = smy + ny * offset;
+            let cxp = baseX, cyp = baseY;
+            const hits = (px: number, py: number) => placed.some(p => Math.hypot(px - p.x, py - p.y) < r * 2 + 2);
+            if (hits(cxp, cyp)) {
+              for (const shift of [r + 2, -(r + 2), r * 2 + 2, -(r * 2 + 2)]) {
+                const candX = baseX + tx * shift, candY = baseY + ty * shift;
+                if (!hits(candX, candY)) { cxp = candX; cyp = candY; break; }
+              }
+            }
+            placed.push({ x: cxp, y: cyp });
+            const color = phasePalette[light[5]] || '#94a3b8';
+            const isHot = hoveredGroup === light[6];
+            ctx.fillStyle = isHot ? '#11161f' : 'rgba(17, 22, 31, 0.84)';
+            ctx.strokeStyle = color;
+            ctx.lineWidth = isHot ? 2.2 : 1.5;
+            ctx.beginPath();
+            ctx.arc(cxp, cyp, isHot ? r + 1.5 : r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(String(light[6] + 1), cxp, cyp + 0.5);
+          }
+        }
+      }
+      if (hoveredGroup !== null) {
+        const targetLight = s.signals.find(l => l[6] === hoveredGroup);
+        if (targetLight) {
+          const text = `Nhóm ${hoveredGroup + 1}`;
+          const smx = (sx(targetLight[1]) + sx(targetLight[3])) / 2;
+          const smy = (sy(targetLight[2]) + sy(targetLight[4])) / 2;
+          const dx = scx - smx, dy = scy - smy, dist = Math.hypot(dx, dy);
+          const ix = dist > 1e-3 ? dx / dist : 0;
+          const iy = dist > 1e-3 ? dy / dist : 1;
+          ctx.font = '600 11.5px system-ui';
+          ctx.textAlign = 'left';
+          const padX = 8, dotGap = 11, h = 22;
+          const w = Math.ceil(ctx.measureText(text).width) + padX * 2 + dotGap;
+          const shift = showGroups ? 34 : 18;
+          const bx = Math.max(6, Math.min(canvas.width - w - 6, smx + ix * shift - w / 2));
+          const by = Math.max(6, Math.min(canvas.height - h - 6, smy + iy * shift - h / 2));
+          const color = phasePalette[targetLight[5]] || '#94a3b8';
+          ctx.fillStyle = '#11161f';
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, w, h, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(bx + padX + 3, by + h / 2, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(text, bx + padX + dotGap, by + h / 2);
+        }
+      }
+      ctx.restore();
+    }
   }
   function present() {
     if (!run) return;
@@ -448,8 +630,8 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       ["Chờ trung bình / xe", s.stop_statistics ? s.stop_statistics.meanSeconds.toFixed(1) + 's' : '—'],
       ["Xe đang dừng", s.waiting_vehicles ?? '—'],
       ["Chuyến hoàn tất", s.completed],
-      ["Nhu cầu chưa phục vụ", s.requested - s.inserted],
-      ["Xe bị xóa", s.removed_open_junction_vehicles ?? 0],
+      ["Xe chờ vào ngã tư", s.requested - s.inserted],
+      ["Xe xử lý kẹt", s.removed_open_junction_vehicles ?? 0],
     ]
       .map(
         ([label, value]) =>
@@ -477,6 +659,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       .join("");
     inspect();
     insights.update(); comparison.update();
+    syncHoverCards();
     draw();
     controls();
   }
@@ -659,8 +842,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
           else field.value = String(value);
         }
       }
-      zoom = 1;
-      panX = panY = 0;
+      focusIntersection();
       present();
       viewer.scrollIntoView({ block: "start" });
       report(
@@ -819,12 +1001,39 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (pinchDistance > 0) zoom=Math.max(.5,Math.min(16,zoom*distance/pinchDistance));
       pinchDistance=distance; draw(); return;
     }
-    if (!drag) return;
+    if (!drag) {
+      if (touches.size === 0 && run && image) {
+        const r = canvas.getBoundingClientRect();
+        const mx = ((event.clientX - r.left) * canvas.width) / r.width;
+        const my = ((event.clientY - r.top) * canvas.height) / r.height;
+        const s = run.state, k = Math.min(canvas.width / s.width, canvas.height / s.height) * zoom;
+        const ox = (canvas.width - s.width * k) / 2 + panX;
+        const oy = (canvas.height - s.height * k) / 2 + panY;
+        let bestGroup: number | null = null, bestDist = 14;
+        for (const l of s.signals) {
+          if (l[6] < 0) continue;
+          const x1 = ox + (l[1] / s.scale) * k, y1 = oy + (l[2] / s.scale) * k;
+          const x2 = ox + (l[3] / s.scale) * k, y2 = oy + (l[4] / s.scale) * k;
+          const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+          const t = len2 > 0 ? Math.max(0, Math.min(1, ((mx - x1) * dx + (my - y1) * dy) / len2)) : 0;
+          const d = Math.hypot(mx - (x1 + t * dx), my - (y1 + t * dy));
+          if (d < bestDist) { bestDist = d; bestGroup = l[6]; }
+        }
+        canvas.style.cursor = bestGroup !== null ? 'pointer' : '';
+        if (bestGroup !== null) setHoveredGroup(bestGroup, 'canvas');
+        else if (hoverSource === 'canvas') setHoveredGroup(null, null);
+      }
+      return;
+    }
     const r = canvas.getBoundingClientRect();
     panX += ((event.clientX - drag.x) * canvas.width) / r.width;
     panY += ((event.clientY - drag.y) * canvas.height) / r.height;
     drag = { x: event.clientX, y: event.clientY };
     draw();
+  };
+  canvas.onpointerleave = () => {
+    canvas.style.cursor = '';
+    if (hoverSource === 'canvas') setHoveredGroup(null, null);
   };
   canvas.onpointerup = canvas.onpointercancel = (event) => {
     touches.delete(event.pointerId); pinchDistance=0;
