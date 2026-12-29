@@ -11,3 +11,43 @@ export function displayMapPixels(data:Uint8ClampedArray){
     data[i]=color[0];data[i+1]=color[1];data[i+2]=color[2];data[i+3]=255;
   }return data;
 }
+
+// Native needs the original tile colors. Recolor only after the PNG is complete
+// and reuse this canvas for the viewer without another image decode.
+export async function prepareConfigurationMap(map: { width: number; height: number; pixels: Uint8ClampedArray }) {
+  const display = document.createElement('canvas');
+  display.width = map.width;
+  display.height = map.height;
+  const context = display.getContext('2d');
+  if (!context) throw new Error('Không tạo được vùng vẽ bản đồ.');
+  const pixels = context.createImageData(map.width, map.height);
+  pixels.data.set(map.pixels);
+  context.putImageData(pixels, 0, 0);
+  const png = await new Promise<Blob>((resolve, reject) => {
+    display.toBlob(blob => blob ? resolve(blob) : reject(new Error('Không tạo được bản đồ từ cấu hình.')), 'image/png');
+  });
+  if (png.size > 12 * 1024 * 1024) throw new Error('Bản đồ sau giải mã vượt giới hạn 12 MB.');
+  displayMapPixels(pixels.data);
+  context.putImageData(pixels, 0, 0);
+  return { png, display };
+}
+
+export async function displayPngMap(data: string) {
+  const bitmap = new Image();
+  bitmap.src = 'data:image/png;base64,' + data;
+  try {
+    await bitmap.decode();
+  } catch {
+    throw new Error('Không đọc được bản đồ PNG.');
+  }
+  const display = document.createElement('canvas');
+  display.width = bitmap.naturalWidth;
+  display.height = bitmap.naturalHeight;
+  const context = display.getContext('2d');
+  if (!context) throw new Error('Không tạo được vùng vẽ bản đồ.');
+  context.drawImage(bitmap, 0, 0);
+  const pixels = context.getImageData(0, 0, display.width, display.height);
+  displayMapPixels(pixels.data);
+  context.putImageData(pixels, 0, 0);
+  return display;
+}

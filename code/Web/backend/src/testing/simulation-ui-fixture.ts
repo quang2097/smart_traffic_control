@@ -30,7 +30,7 @@ gateway.get("/test/simulation-count", (_req, res) =>
   res.json({ sessions: count() }),
 );
 gateway.use((req, res, next) => {
-  if (req.path.startsWith("/api/"))
+  if (req.path.startsWith("/api/") || process.env.SERVE_FRONTEND === "true")
     api ? api(req, res, next) : res.sendStatus(503);
   else next();
 });

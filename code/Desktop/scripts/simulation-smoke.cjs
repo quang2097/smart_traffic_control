@@ -60,7 +60,8 @@ app.whenReady().then(async () => {
         pathToFileURL(resolve(backend, "node_modules/tsx/dist/loader.mjs"))
           .href,
       ],
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      // The server-only flow must load the page with Start-Demo's response headers.
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", SERVE_FRONTEND: wokwiOnly ? "true" : "false" },
       silent: true,
     });
     child.stderr.on("data", (d) => process.stderr.write(d));
@@ -197,6 +198,9 @@ app.whenReady().then(async () => {
       await selectConfiguration(badNetwork);
       await evaluate(`document.querySelector('#sim-configuration-load').click()`);
       await wait(`document.querySelector('#sim-configuration-status').textContent.includes('kịch bản trước vẫn được giữ')`);
+      const reason = await evaluate(`document.querySelector('#sim-status').textContent`);
+      assert.ok(reason && (await evaluate(`document.querySelector('#sim-configuration-status').textContent`)).includes(reason),
+        'The import panel must include the actual runtime error');
       const activeRuns = await evaluate(`(async()=> (await(await fetch('/api/simulation/list',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json()).sessions)()`);
       assert.deepEqual(activeRuns.map(run=>run.id), [currentRun], 'Invalid Native geometry does not replace or strand the previous scene');
       await evaluate(`(()=>{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).endsWith('/api/simulation/inspect')){window.fetch=original;return new Promise(resolve=>{window.__configurationInspectRelease=()=>resolve(response)})}return response}})()`);

@@ -7,7 +7,7 @@ import {
 } from "./connection";
 import "./simulation.css";
 import { mountSimulationFleet, fleetApi } from "./simulation-fleet";
-import { displayMapPixels } from "./simulation-map";
+import { displayMapPixels, displayPngMap, prepareConfigurationMap } from "./simulation-map";
 import { mountInsights } from './simulation-insights';
 import { mountComparison } from './simulation-comparison';
 import { readTrafficConfiguration, maximumConfigurationBytes } from './traffic-configuration';
@@ -241,10 +241,8 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     panY = 0,
     drag: { x: number; y: number } | undefined,
     image: HTMLCanvasElement | undefined,
-    imageUrl = "",
     generation = 0;
   let clock = performance.now();
-  let creation: Promise<Run> | undefined;
   const clientId = crypto.randomUUID();
   const report = (message: string, error = false) => {
     if (disposed) return;
@@ -299,23 +297,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
               updateComputation();
               const next = await call("inspect", { id });
               const source = await call("map", { id });
-              const bitmap = new Image();
-              bitmap.src = "data:image/png;base64," + source.data;
-              await bitmap.decode();
-              const display = document.createElement("canvas");
-              display.width = bitmap.naturalWidth;
-              display.height = bitmap.naturalHeight;
-              const c = display.getContext("2d")!;
-              c.drawImage(bitmap, 0, 0);
-              const pixels = c.getImageData(
-                0,
-                0,
-                display.width,
-                display.height,
-              );
-              displayMapPixels(pixels.data);
-              c.putImageData(pixels, 0, 0);
-              image = display;
+              image = await displayPngMap(source.data);
               run = next;
               playing = Boolean(next.playing);
               focusIntersection();
@@ -404,8 +386,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     insights.update(); comparison.update();
     el('sim-preview').hidden = false;
     image = undefined;
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
-    imageUrl = "";
     el("sim-empty").hidden = false;
     el("sim-empty").textContent = message;
     el("sim-metrics").replaceChildren();
@@ -727,7 +707,10 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   };
   type InputAsset = {name: string; data: string};
   type ExampleInput = {map: InputAsset; nodes: InputAsset; signals: InputAsset; policy?: InputAsset; metadata?: InputAsset; settings: Record<string, unknown>};
-  el<HTMLFormElement>('sim-form').onsubmit = event => { event.preventDefault(); void loadSimulation(); };
+  el<HTMLFormElement>('sim-form').onsubmit = event => {
+    event.preventDefault();
+    void loadSimulation().catch(error => report(error.message, true));
+  };
   el('sim-example').onclick = async () => {
     if (busy || exampleLoading || comparison.busy()) return;
     exampleLoading = true;
@@ -776,6 +759,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   el('sim-configuration-load').onclick = async () => {
     const file = configurationFile.files?.[0], id = preset.value;
     if ((!file && !id) || busy || configurationLoading || exampleLoading || comparison.busy()) return;
+    const previous = run;
     configurationLoading = true; controls();
     el('sim-configuration-status').textContent = 'Đang kiểm tra tệp cấu hình…';
     try {
@@ -791,48 +775,43 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       }
       const imported = readTrafficConfiguration(source.data, el<HTMLInputElement>('sim-configuration-policy').checked);
       if (disposed) return;
-      const canvas = document.createElement('canvas'); canvas.width = imported.map.width; canvas.height = imported.map.height;
-      const context = canvas.getContext('2d')!;
-      const pixels = context.createImageData(canvas.width, canvas.height); pixels.data.set(imported.map.pixels); context.putImageData(pixels, 0, 0);
-      const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Không tạo được bản đồ từ cấu hình.')), 'image/png'));
-      if (png.size > 12 * 1024 * 1024) throw new Error('Bản đồ sau giải mã vượt giới hạn 12 MB.');
+      const { png, display } = await prepareConfigurationMap(imported.map);
       const asset = async (name: string, bytes: Uint8Array) => ({ name, data: await encode(new Blob([new Uint8Array(bytes)])) });
       const input: ExampleInput = { map: { name: 'configuration.png', data: await encode(png) }, nodes: await asset('configuration.nodes', imported.nodes), signals: await asset('configuration.signals', imported.signals), settings: imported.settings };
       if (imported.policy) input.policy = await asset(imported.policy.name, imported.policy.bytes);
       if (imported.metadata) input.metadata = await asset(imported.metadata.name, imported.metadata.bytes);
       if (disposed) return;
-      const loaded = await loadSimulation(input);
-      if (!loaded || disposed) { if (!disposed) el('sim-configuration-status').textContent = 'Chưa nạp được cấu hình. Kiểm tra thông báo mô phỏng; kịch bản trước vẫn được giữ.'; return; }
+      const loaded = await loadSimulation(input, display);
+      if (disposed) return;
+      if (!loaded) throw new Error('Việc nạp cấu hình bị gián đoạn. Vui lòng thử lại.');
       const summary = imported.summary;
       el('sim-configuration-status').textContent = `${source.name} · ${imported.map.width} × ${imported.map.height} · ${summary.nodes} nút · ${summary.roads} liên kết đường · ${summary.lights} đèn${summary.groups === undefined ? '' : ` · ${summary.groups} nhóm`}. Đã nạp ở trạng thái tạm dừng.${imported.requestedPolicy && !imported.policy ? ' Chỉ nạp bố cục và chu kỳ cố định; mô hình không được nạp.' : ''}`;
       el('sim-example-status').textContent = `Cấu hình đang dùng: ${source.name}`;
-    } catch (error) { if (!disposed) el('sim-configuration-status').textContent = (error as Error).message; }
+    } catch (error) {
+      if (disposed) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      const kept = previous && run?.id === previous.id ? ' · kịch bản trước vẫn được giữ.' : '';
+      el('sim-configuration-status').textContent = `Chưa nạp được cấu hình. ${reason}${kept}`;
+      report(reason, true);
+    }
     finally { configurationLoading = false; if (!disposed) controls(); }
   };
-  async function loadSimulation(example?: ExampleInput) {
-    if (busy || comparison.busy()) return;
+  async function loadSimulation(example?: ExampleInput, preparedMap?: HTMLCanvasElement) {
+    if (busy || comparison.busy()) throw new Error('Đợi thao tác hiện tại hoàn tất.');
     pause();
     busy = true;
     controls();
     const current = ++generation;
     report("Đang nạp tệp và khởi tạo engine…");
-    let pendingUrl = "";
     try {
-      let config: Record<string, unknown> = {};
-      for (const [key] of options)
-        config[key] = Number(
-          host.querySelector<HTMLInputElement>(`[name="${key}"]`)!.value,
-        );
-      config.groupOrder =
-        host.querySelector<HTMLSelectElement>("[name=groupOrder]")!.value;
-      config.removeStoppedOpenJunctions = host.querySelector<HTMLInputElement>(
-        "[name=removeStoppedOpenJunctions]",
-      )!.checked;
-      config.groups = host
-        .querySelector<HTMLInputElement>("[name=groups]")!
-        .value.trim();
-      if (example) config = { ...example.settings };
-      const source = example ? new Blob([decodeAsset(example.map.data)], {type: 'image/png'}) : el<HTMLInputElement>("sim-map").files![0];
+      const config: Record<string, unknown> = { ...example?.settings };
+      if (!example) {
+        for (const [key] of options)
+          config[key] = Number(host.querySelector<HTMLInputElement>(`[name="${key}"]`)!.value);
+        config.groupOrder = host.querySelector<HTMLSelectElement>("[name=groupOrder]")!.value;
+        config.removeStoppedOpenJunctions = host.querySelector<HTMLInputElement>("[name=removeStoppedOpenJunctions]")!.checked;
+        config.groups = host.querySelector<HTMLInputElement>("[name=groups]")!.value.trim();
+      }
       const [map, nodes, signals] = example ? [example.map, example.nodes, example.signals] : await Promise.all([
         file("sim-map", 12 * 1024 * 1024),
         file("sim-nodes", 2 * 1024 * 1024),
@@ -846,25 +825,9 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
         policy && el<HTMLInputElement>("sim-metadata").files?.length
           ? await file("sim-metadata", 70000)
           : undefined;
-      const url = URL.createObjectURL(source),
-        nextImage = new Image();
-      pendingUrl = url;
-      nextImage.src = url;
-      try {
-        await nextImage.decode();
-      } catch {
-        throw new Error("Không đọc được bản đồ PNG.");
-      }
-      const display = document.createElement("canvas");
-      display.width = nextImage.naturalWidth;
-      display.height = nextImage.naturalHeight;
-      const context = display.getContext("2d")!;
-      context.drawImage(nextImage, 0, 0);
-      const pixels = context.getImageData(0, 0, display.width, display.height);
-      displayMapPixels(pixels.data);
-      context.putImageData(pixels, 0, 0);
+      const display = preparedMap ?? await displayPngMap(map.data);
       if (disposed || current !== generation) return;
-      creation = call("create", {
+      const next: Run = await call("create", {
         map,
         nodes,
         signals,
@@ -872,17 +835,13 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
         metadata,
         settings: config,
       });
-      const next: Run = await creation;
       if (disposed || current !== generation) {
-        URL.revokeObjectURL(url);
         void call("release", { id: next.id }).catch(() => {});
         return;
       }
       // Keep the current scenario intact until the replacement is valid and ready.
       if (run) await call("release", { id: run.id }).catch(() => {});
       if (disposed || current !== generation) { void call("release", { id: next.id }).catch(() => {}); return; }
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
-      imageUrl = url;
       image = display;
       run = next;
       setup.open = false;
@@ -906,12 +865,9 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       return true;
     } catch (error) {
       if (disposed || current !== generation) return;
-      report((error as Error).message, true);
       if (!run) unavailable();
+      throw error;
     } finally {
-      creation = undefined;
-      if (pendingUrl && pendingUrl !== imageUrl)
-        URL.revokeObjectURL(pendingUrl);
       busy = false;
       if (!disposed) controls();
     }
@@ -1254,7 +1210,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     host.removeEventListener("simulation-pause", backgroundPause);
     window.removeEventListener("traffic-ai-paused", backgroundPause);
     off?.();
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
     return Promise.all([
       fleet.dispose(),
       call("release-client", { clientId }, true).catch(() => {}),
