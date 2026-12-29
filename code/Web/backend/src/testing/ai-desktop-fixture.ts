@@ -16,8 +16,8 @@ const python = fileURLToPath(new URL(process.platform === 'win32' ? '../../infer
 const library = mkdtempSync(join(tmpdir(), 'traffic-ai-library-'));
 let api: typeof import('../app.js')['app'] | undefined, stopWorker: (() => void) | undefined;
 const gateway = express();
-gateway.use((req,res,next) => { if(req.path.startsWith('/api/')) { if(api)api(req,res,next);else res.sendStatus(503); }else next(); });
-gateway.use(express.static(fileURLToPath(new URL('../../../frontend/dist/', import.meta.url))));
+// Serve the test page with the same headers as Start-Demo.
+gateway.use((req, res, next) => { if (api) api(req, res, next); else res.sendStatus(503); });
 const server = createServer(gateway);
 let stopping = false;
 async function stop() {
@@ -43,6 +43,7 @@ try {
   copyFileSync(directory+'.runtime/UNTRAINED-test-classifier.pt',join(library,'policies','UNTRAINED-test-policy.pt'));
   process.env.AI_LIBRARY_DIR = library;
   process.env.NODE_ENV = 'development'; process.env.APP_URL = origin;
+  process.env.SERVE_FRONTEND = 'true';
   await pool.query("INSERT INTO users(id,email,name,role,password_hash) VALUES($1,$2,'Desktop AI QA','admin',$3)", [id, email, await hashPassword(password)]);
   api = (await import('../app.js')).app;
   stopWorker = (await import('../demo.js')).stopAiWorker;

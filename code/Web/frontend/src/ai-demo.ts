@@ -59,10 +59,13 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
     revision++; result = undefined; el('demo-result-time').textContent = 'Kết quả đã xóa · chờ khung hình mới.'; el('demo-result').textContent = 'Chờ phân loại'; el('demo-confidence').textContent = '—'; el('demo-latency').textContent = '—'; el('demo-fps').textContent = '—';
     el('demo-predictions').replaceChildren(Object.assign(document.createElement('li'), { textContent: 'Chờ khung hình mới.' }));
   }
+  const hasVideoFrame = () => video.videoWidth > 0 && Number.isFinite(video.duration) && video.readyState >= video.HAVE_CURRENT_DATA && !video.error;
   function updateReady() {
-    const ready = Boolean(video.videoWidth && video.readyState >= 2 && !video.error && modelId && !modelLoading);
-    host.classList.toggle('ai-has-video', Boolean(video.videoWidth && !video.error));
-    el('demo-ready-video').dataset.ready = String(Boolean(video.videoWidth && !video.error));
+    const hasFrame = hasVideoFrame();
+    const ready = Boolean(hasFrame && modelId && !modelLoading);
+    for (const id of ['demo-crop', 'demo-full', 'demo-seek', 'demo-snapshot']) el<HTMLButtonElement | HTMLInputElement>(id).disabled = !hasFrame;
+    host.classList.toggle('ai-has-video', hasFrame);
+    el('demo-ready-video').dataset.ready = String(hasFrame);
     el('demo-ready-model').dataset.ready = String(Boolean(modelId));
     el('demo-ready-start').dataset.ready = String(ready);
     play.disabled = !ready; el<HTMLButtonElement>('demo-release').disabled = !modelId || modelLoading;
@@ -76,7 +79,7 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
     el('demo-resolution').textContent = `Vùng ảnh & kích thước: ${width} × ${height}`;
   }
   function extract() {
-    if (!video.videoWidth || video.readyState < 2) return;
+    if (!hasVideoFrame()) return;
     input.width = width; input.height = height;
     const box = pixelCrop(crop, video.videoWidth, video.videoHeight);
     inputCtx.imageSmoothingEnabled = true; inputCtx.imageSmoothingQuality = 'high';
@@ -143,24 +146,32 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
     el(`demo-${kind}-server-box`).hidden = local;
     const box = host.querySelector<HTMLElement>(`#demo-${kind}-local-box`); if (box) box.hidden = !local;
   };
+  function openVideo(name: string, source: File | string) {
+    pause(); clearResult(); cancelCrop();
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoName = name;
+    videoUrl = typeof source === 'string' ? '' : URL.createObjectURL(source);
+    // Classification needs a decoded first frame before the Play button can be enabled.
+    video.preload = 'auto';
+    video.src = typeof source === 'string' ? source : videoUrl;
+    video.load();
+    crop = { x: 0, y: 0, width: 1, height: 1 };
+    el('demo-video-name').textContent = name;
+    el('demo-media').hidden = false;
+    el('demo-placeholder').hidden = true;
+    info(); updateReady();
+    report(videoUrl ? 'Đang đọc video…' : 'Đang mở video từ thư viện máy chủ…');
+  }
   el('demo-use-server-video').onclick = () => {
     const entry = catalog.videos.find(item => item.id === el<HTMLSelectElement>('demo-server-video').value);
     if (!entry?.streamPath || !/^\/api\/demo\/videos\/[a-f0-9]{24}\/stream$/.test(entry.streamPath)) { report('Chọn video trên máy chủ trước.', true); return; }
-    pause(); clearResult(); if (videoUrl.startsWith('blob:')) URL.revokeObjectURL(videoUrl); videoUrl = '';
-    videoName = entry.name; video.src = entry.streamPath; video.load(); crop = { x: 0, y: 0, width: 1, height: 1 }; cancelCrop();
-    el('demo-media').hidden = false; el('demo-placeholder').hidden = true; el('demo-video-name').textContent = entry.name;
-    report('Đang mở video từ thư viện máy chủ…');
+    openVideo(entry.name, entry.streamPath);
   };
   void loadLibrary();
   const localVideoInput = host.querySelector<HTMLInputElement>('#demo-video-file');
   if (localVideoInput) localVideoInput.onchange = () => {
-    const file = el<HTMLInputElement>('demo-video-file').files?.[0]; if (!file) return;
-    pause(); clearResult(); if (videoUrl) URL.revokeObjectURL(videoUrl);
-    videoName = file.name; videoUrl = URL.createObjectURL(file); video.src = videoUrl; video.load();
-    crop = { x: 0, y: 0, width: 1, height: 1 }; draft = undefined; selecting = false; anchor = undefined;
-    overlay.classList.remove('is-cropping'); el('demo-video-name').textContent = file.name;
-    el('demo-media').hidden = false; el('demo-placeholder').hidden = true;
-    report('Đang đọc video…');
+    const file = localVideoInput.files?.[0];
+    if (file) openVideo(file.name, file);
   };
   video.onloadedmetadata = () => {
     if (!video.videoWidth || !Number.isFinite(video.duration)) { report('Video không có kích thước hoặc thời lượng hợp lệ.', true); return; }
@@ -168,23 +179,40 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
     el('demo-media').style.setProperty('--video-ratio', String(video.videoWidth / video.videoHeight));
     el('demo-time').textContent = `00:00 / ${timeText(video.duration)}`;
     el('demo-video-name').textContent = `${videoName} · ${video.videoWidth} × ${video.videoHeight}`;
-    for (const id of ['demo-crop', 'demo-full', 'demo-seek', 'demo-snapshot']) (el(id) as HTMLButtonElement).disabled = false;
-    info(); updateReady(); report(modelId ? 'Sẵn sàng. Chọn vùng ảnh hoặc nhấn Phát & phân loại.' : 'Video đã sẵn sàng. Nạp mô hình classification để bắt đầu.');
+    info(); updateReady();
   };
-  video.onloadeddata = () => { extract(); updateReady(); };
-  video.onerror = () => { pause(); clearResult(); for (const id of ['demo-crop', 'demo-full', 'demo-seek', 'demo-snapshot']) (el(id) as HTMLButtonElement).disabled = true; report('Không mở được video. Dùng định dạng trình duyệt hỗ trợ, ví dụ MP4 H.264 hoặc WebM.', true); };
+  video.onloadeddata = () => {
+    if (!hasVideoFrame()) return;
+    extract(); updateReady();
+    if (!modelLoading) report(modelId ? 'Sẵn sàng. Chọn vùng ảnh hoặc nhấn Phát & phân loại.' : 'Video đã sẵn sàng. Nạp mô hình classification để bắt đầu.');
+  };
+  video.onerror = () => {
+    pause(); clearResult();
+    // Let the file picker fire change again when retrying the same local file.
+    if (videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+      videoUrl = '';
+      if (localVideoInput) localVideoInput.value = '';
+    }
+    el('demo-media').hidden = true;
+    el('demo-placeholder').hidden = false;
+    const reason = video.error?.code === MediaError.MEDIA_ERR_NETWORK ? 'Không đọc được dữ liệu video.'
+      : video.error?.code === MediaError.MEDIA_ERR_DECODE ? 'Lỗi giải mã video.'
+      : 'Không mở được video. Thử MP4 H.264 hoặc WebM.';
+    report(`${videoName} · ${reason}`, true);
+  };
   const timeText = (seconds: number) => `${String(Math.floor((seconds || 0) / 60)).padStart(2, '0')}:${String(Math.floor((seconds || 0) % 60)).padStart(2, '0')}`;
   video.ontimeupdate = () => { el('demo-time').textContent = `${timeText(video.currentTime)} / ${timeText(video.duration)}`; el<HTMLInputElement>('demo-seek').value = String(video.duration ? Math.round(video.currentTime / video.duration * 1000) : 0); };
   video.onended = () => { pause(); clearResult(); report('Video đã kết thúc.'); };
   video.onseeking = () => clearResult();
-  video.onseeked = () => { clearResult(); extract(); lastSent = 0; };
+  video.onseeked = () => { clearResult(); extract(); updateReady(); lastSent = 0; };
   video.addEventListener('pause', () => { running = false; play.textContent = 'Phát & phân loại'; updateReady(); });
   video.addEventListener('play', () => { clearResult(); });
   el<HTMLInputElement>('demo-loop').onchange = event => { video.loop = (event.target as HTMLInputElement).checked; };
   el<HTMLInputElement>('demo-seek').oninput = event => { if (video.duration) video.currentTime = Number((event.target as HTMLInputElement).value) / 1000 * video.duration; };
   play.onclick = async () => {
     if (running) { pause(); return; }
-    if (!modelId || !video.videoWidth) return;
+    if (!modelId || !hasVideoFrame()) return;
     selecting = false; overlay.classList.remove('is-cropping'); frames = 0; measuredAt = performance.now(); lastSent = 0;
     try { await video.play(); running = true; play.textContent = 'Tạm dừng'; updateReady(); report('Đang phân loại. Kết quả và thời điểm khung hình nằm dưới video.'); }
     catch { report('Không thể phát video. Hãy chọn tệp khác.', true); }
@@ -234,7 +262,8 @@ export function mountAiDemo(host: HTMLElement, role: 'admin' | 'user') {
       if (disposed) { void aiRequest('release', { modelId: data.modelId }).catch(() => {}); return; }
       modelId = data.modelId; modelName = serverModel ? selected!.name : file!.name; width = data.width; height = data.height;
       el('demo-model-name').textContent = `${modelName} · ${data.classes} lớp · CPU`;
-      info(); extract(); report('Model đã nạp. Kiểm tra độ phân giải rồi phát video để phân loại.');
+      info(); extract();
+      if (!video.error) report(hasVideoFrame() ? 'Model đã nạp. Kiểm tra độ phân giải rồi phát video để phân loại.' : 'Model đã nạp. Chờ video sẵn sàng để phân loại.');
     } catch (error) { report((error as Error).message, true); }
     finally { if (!disposed) { modelLoading = false; el<HTMLButtonElement>('demo-load-model').disabled = false; updateReady(); } }
   };

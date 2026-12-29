@@ -27,6 +27,9 @@ test('prepared website: one origin, protected example/template access, actual re
       cookies.push('traffic_session=' + token);
     }
     const page = await call('/'); assert.equal(page.status, 200); assert.match(await page.text(), /id="app"/);
+    const directives = page.headers.get('content-security-policy')?.split(/;\s*/);
+    assert.ok(directives?.includes("media-src 'self' blob:"));
+    assert.ok(directives?.includes("default-src 'self'"));
     assert.equal((await call('/api/simulation/example')).status, 401);
     assert.equal((await call('/api/simulation/example', cookies[1])).status, 403);
     const list = '/api/simulation/configurations', load = '/api/simulation/configuration';

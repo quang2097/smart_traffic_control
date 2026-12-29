@@ -67,7 +67,10 @@ function sessionToken(req: Request, name = cookieName) {
 }
 export const app = express();
 app.disable("x-powered-by");
-app.use(helmet());
+// Local video selections use object URLs. Library videos stream from this origin.
+app.use(helmet({
+  contentSecurityPolicy: { directives: { mediaSrc: ["'self'", "blob:"] } },
+}));
 app.use(cors({ origin: [...origins], credentials: true }));
 
 // The Vite frontend owns the login page during local development.

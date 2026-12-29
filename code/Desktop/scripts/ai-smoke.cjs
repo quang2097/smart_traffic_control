@@ -45,7 +45,7 @@ app.whenReady().then(async () => {
       await window.webContents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId, files: [filename] });
     }
     await choose('#demo-video-file', details.video);
-    await wait(`document.querySelector('#demo-video').videoWidth===640`);
+    await wait(`document.querySelector('#demo-video').videoWidth===640 && document.querySelector('#demo-video').readyState>=2 && document.querySelector('#demo-ready-video').dataset.ready==='true'`);
     await choose('#demo-model-file', details.model);
     await evaluate(`document.querySelector('#demo-load-model').click()`);
     await wait(`document.querySelector('#demo-model-name').textContent.includes('3 lớp')`, 180000);
