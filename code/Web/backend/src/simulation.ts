@@ -1,6 +1,8 @@
 import express, { Router, type Request } from "express";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { pool } from "./db.js";
+import { libraryEntries, libraryFile } from "./demo-library.js";
 import { digest } from "./security.js";
 import { uploadBudget } from "./upload-budget.js";
 import {
@@ -67,6 +69,23 @@ export function simulationRouter(sessionToken: (req: Request) => string) {
     res.locals.simulationOwner = rows[0].id;
     next();
   });
+  router.get('/configurations', async (_req, res) => {
+    const files = await libraryEntries('configs');
+    res.json({ files: files.map(({ id, name, size }) => ({ id, name, size })) });
+  });
+  router.post('/configuration',
+    uploadBudget.admit(180 * 1024 * 1024, locals => locals.simulationOwner),
+    express.json({ limit: '1kb' }),
+    async (req, res) => {
+      const entry = await libraryFile('configs', req.body?.id);
+      if (!entry) {
+        res.status(404).json({ message: 'Không tìm thấy cấu hình trong Traffic_Simulation. Hãy tải lại danh sách.' });
+        return;
+      }
+      const data = await readFile(entry.path, 'base64');
+      res.json({ name: entry.name, data });
+    },
+  );
   router.get('/example', async (_req, res) => {
     try { res.json(await loadExample()); }
     catch (error) { res.status(503).json({ message: (error as Error).message }); }

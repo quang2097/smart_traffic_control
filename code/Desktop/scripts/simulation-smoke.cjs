@@ -163,8 +163,25 @@ app.whenReady().then(async () => {
         const { nodeId } = await window.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#sim-configuration-file' });
         await window.webContents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId, files: [file] });
       }
+      await evaluate(`document.querySelector('#sim-config-open').click()`);
+      await wait(`!document.querySelector('#sim-configuration-preset').disabled`);
+      // The one-lane sample was renamed when the submodule added more four-way layouts.
+      await evaluate(`(() => {
+        const select = document.querySelector('#sim-configuration-preset');
+        const sample = [...select.options].find(option => ['simulation_4_way_1_lane.traffic', 'simulation_1_lane.traffic'].includes(option.text));
+        if (!sample) throw new Error('Missing Traffic_Simulation one-lane configuration');
+        select.value = sample.value;
+        select.dispatchEvent(new Event('change'));
+        document.querySelector('#sim-configuration-load').click();
+      })()`);
+      await wait(`document.querySelector('#sim-configuration-status').textContent.includes('Đã nạp ở trạng thái tạm dừng')`);
+      assert.equal(await evaluate(`document.querySelector('#sim-metrics strong').textContent`), '0.0s');
+      assert.equal(await evaluate(`document.querySelectorAll('#sim-cameras tr').length`), 4);
+      await evaluate(`document.querySelector('#sim-step').click()`);
+      await wait(`document.querySelector('#sim-metrics strong').textContent==='1.0s'`);
       await selectConfiguration(configFile);
-      await evaluate(`document.querySelector('#sim-config-open').click();document.querySelector('#sim-configuration-load').click()`);
+      assert.equal(await evaluate(`document.querySelector('#sim-configuration-preset').value`), '');
+      await evaluate(`document.querySelector('#sim-configuration-load').click()`);
       await wait(`document.querySelector('#sim-configuration-status').textContent.includes('Đã nạp ở trạng thái tạm dừng')`);
       assert.equal(await evaluate(`document.querySelector('[name=seed]').value`), '123');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sim-cameras td[data-label="Nhóm"]')].map(cell=>Number(cell.textContent))`), [3,4,3,4,1,2,1,2]);

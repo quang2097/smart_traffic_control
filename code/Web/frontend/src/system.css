@@ -263,7 +263,8 @@
 #intersection-management .inline-feedback.error { color: var(--danger); }
 #sim-configuration { margin-bottom: 1rem; }
 #sim-configuration h3 { margin: 0 0 1rem; font-size: 1.125rem; }
-#sim-configuration > label:not(.check) { display: block; font-size: .875rem; }
+.sim-configuration-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.sim-configuration-sources select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 #sim-configuration .check { display: flex; align-items: center; gap: .5rem; }
 #sim-configuration-status { font-size: .875rem; overflow-wrap: anywhere; }
 

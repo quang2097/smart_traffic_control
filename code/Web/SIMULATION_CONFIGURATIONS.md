@@ -1,9 +1,11 @@
 # Import a Traffic Lab configuration
 
-1. In the submodule's Traffic Lab application, open **Configuration** and save a complete `.traffic` configuration. Choose **Include policy weights** if enabled AI control should travel with the file.
-2. In Smart Traffic, open **Thử nghiệm → Mô phỏng giao thông → Nhập cấu hình .traffic**.
-3. Select the file, choose whether to load its embedded model, and click **Nạp cấu hình**.
+1. Sign in as an administrator and open **Thử nghiệm → Mô phỏng giao thông → Nhập tệp .traffic**.
+2. Choose a file under **Cấu hình từ Traffic_Simulation**, or use **Chọn tệp** to open a local `.traffic` file. Choosing either source clears the other.
+3. Choose whether to load an enabled embedded model and click **Nạp cấu hình**.
 4. Review the map/network/light counts and press **Phát**. Loading starts a fresh paused run at the imported seed.
+
+The list comes from `submodule/Traffic_Simulation/configs/` in the connected backend's checkout, even when running the simulation locally. Close and reopen the import panel to refresh it. If the submodule is missing or has no eligible files, the local picker still works. In Traffic Lab, use **Configuration** to save a new file and **Include policy weights** to carry an enabled model with it. Administrators can retrieve the complete files in this directory, including embedded weights.
 
 The importer reads the actual `TRAFFIC_SETUP` version 1 archive used by `Traffic_Simulation`, including entry checksums. It converts embedded map tiles into the same Traffic PNG palette used by the Native engine, passes the road/lane network and signal files through unchanged, and binds saved groups by signal identity in the Native runtime's sorted order. Original map or machine paths are not needed.
 

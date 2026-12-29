@@ -3,6 +3,17 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { validateRequest, assetPath, validateCameraMediaPath } = require('./policy.cjs');
 
+test('simulation configuration selection uses a read-only list and a bounded ID request', () => {
+  const base = 'http://localhost:3000';
+  const list = '/api/simulation/configurations', load = '/api/simulation/configuration';
+  assert.equal(validateRequest(base, list).payload, undefined);
+  assert.throws(() => validateRequest(base, list, {}));
+  assert.ok(validateRequest(base, load, { id: 'a'.repeat(24) }));
+  assert.throws(() => validateRequest(base, load));
+  assert.throws(() => validateRequest(base, load, { id: 'a'.repeat(1024) }));
+  assert.throws(() => validateRequest(base, list + '/custom.traffic'));
+});
+
 test('prepared example and maintained firmware files use explicit read-only bridge routes', () => {
   const base = 'http://localhost:3000';
   for (const route of ['/api/simulation/example', ...['sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].map(name => '/api/embedded/template/' + name)]) {

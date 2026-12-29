@@ -76,6 +76,12 @@ const encode = (file: Blob) =>
     reader.onerror = () => reject(new Error("Không đọc được tệp."));
     reader.readAsDataURL(file);
   });
+function decodeAsset(data: string) {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
 export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   stopSimulation();
   const desktop = Boolean(window.desktopTraffic?.simulation),
@@ -132,10 +138,22 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   const entry = document.createElement('section'); entry.className = 'demo-entry';
   entry.innerHTML = '<div><strong>Bắt đầu nhanh · Ngã tư 4 hướng mẫu</strong><span>Chạy thử kịch bản 120 giây để xem AI điều chỉnh pha đèn, không cần chuẩn bị tệp.</span></div><button type="button" class="primary" id="sim-example">Chạy kịch bản mẫu</button><p id="sim-example-status" class="field-help" role="status">Đã kèm sẵn bản đồ và cấu hình đèn mẫu.</p>';
   viewer.before(entry);
-  entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', '<button type="button" id="sim-config-open">Nhập tệp .traffic</button>');
+  entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', '<button type="button" id="sim-config-open" aria-controls="sim-configuration" aria-expanded="false">Nhập tệp .traffic</button>');
   const configurationPanel = document.createElement('section');
   configurationPanel.id = 'sim-configuration'; configurationPanel.className = 'surface-card'; configurationPanel.hidden = true;
-  configurationPanel.innerHTML = '<h3>Nhập cấu hình từ Traffic Lab</h3><label>Tệp cấu hình .traffic<input id="sim-configuration-file" type="file" accept=".traffic"></label><label class="check"><input id="sim-configuration-policy" type="checkbox" checked> Nạp kèm mô hình nếu được bật trong cấu hình</label><p class="field-help">Khôi phục bản đồ, đường/làn, nhóm tín hiệu và thông số mô phỏng được hỗ trợ. Mô hình phải được đóng gói trong tệp và có nguồn tin cậy.</p><details><summary>Phạm vi khôi phục</summary><p class="field-help">Giữ nguyên mạng đường và tín hiệu; nạp seed, giới hạn xe, camera, nhu cầu và các timer tương thích. Tùy chọn biên tập, phân bố loại xe và thiết lập huấn luyện của Traffic Lab không được áp dụng trong giao diện web. Tệp tối đa 128 MB.</p></details><button type="button" id="sim-configuration-load" disabled>Nạp cấu hình</button><p id="sim-configuration-status" role="status" aria-live="polite"></p>';
+  configurationPanel.innerHTML = `
+    <h3>Nhập cấu hình từ Traffic Lab</h3>
+    <div class="sim-configuration-sources">
+      <label>Cấu hình từ Traffic_Simulation
+        <select id="sim-configuration-preset" disabled><option value="">Đang tải danh sách…</option></select>
+      </label>
+      <label>Hoặc chọn tệp .traffic trên máy<input id="sim-configuration-file" type="file" accept=".traffic"></label>
+    </div>
+    <label class="check"><input id="sim-configuration-policy" type="checkbox" checked> Nạp kèm mô hình nếu được bật trong cấu hình</label>
+    <p class="field-help">Chỉ nạp mô hình được đóng gói trong tệp và có nguồn tin cậy.</p>
+    <details><summary>Phạm vi khôi phục</summary><p class="field-help">Giữ nguyên bản đồ, mạng đường và tín hiệu. Nạp seed, giới hạn xe, camera, nhu cầu và thời gian điều khiển tương thích. Tùy chọn biên tập, phân bố loại xe và thiết lập huấn luyện của Traffic Lab không được áp dụng trong giao diện web. Tệp tối đa 128 MB.</p></details>
+    <button type="button" id="sim-configuration-load" disabled>Nạp cấu hình</button>
+    <p id="sim-configuration-status" role="status" aria-live="polite"></p>`;
   entry.after(configurationPanel);
   host.querySelector<HTMLElement>('#sim-status')!.hidden = true;
   viewer.querySelector('.sim-viewport')!.insertAdjacentHTML('beforeend', `<img id="sim-preview" class="demo-preview" src="${examplePreview}" alt="Bản xem trước nút giao bốn nhóm · chưa chạy mô phỏng">`);
@@ -165,6 +183,9 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       '<label>Tính toán mô phỏng<select id="sim-compute"><option value="local">Máy tính này · xử lý cục bộ</option><option value="server">Máy chủ · xử lý từ xa</option></select></label>',
     );
   let filesValid = false, setupBusy = false, exampleLoading = false, configurationLoading = false;
+  const configurationFile = el<HTMLInputElement>('sim-configuration-file');
+  const preset = el<HTMLSelectElement>('sim-configuration-preset');
+  let listingPresets = false;
   const fileSummary = () => {
     const required = ['sim-map','sim-nodes','sim-signals', ...(el<HTMLSelectElement>('sim-controller').value === 'policy' ? ['sim-policy'] : [])];
     const labels: Record<string,string> = { 'sim-map': 'Bản đồ PNG (12 MB)', 'sim-nodes': 'Mạng nút (2 MB)', 'sim-signals': 'Tín hiệu (1 MB)', 'sim-policy': 'Mô hình AI (100 MB)' };
@@ -407,9 +428,10 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     el<HTMLButtonElement>("sim-load").disabled = busy || configurationLoading || comparison.busy() || !filesValid;
     el<HTMLButtonElement>('sim-example').disabled = busy || configurationLoading || exampleLoading || comparison.busy();
     el<HTMLButtonElement>('sim-config-open').disabled = busy || configurationLoading || comparison.busy();
-    el<HTMLInputElement>('sim-configuration-file').disabled = busy || configurationLoading;
+    configurationFile.disabled = setupBusy;
+    preset.disabled = setupBusy || listingPresets || preset.options.length <= 1;
     el<HTMLInputElement>('sim-configuration-policy').disabled = busy || configurationLoading;
-    el<HTMLButtonElement>('sim-configuration-load').disabled = busy || configurationLoading || comparison.busy() || !el<HTMLInputElement>('sim-configuration-file').files?.length;
+    el<HTMLButtonElement>('sim-configuration-load').disabled = setupBusy || exampleLoading || comparison.busy() || !(configurationFile.files?.length || preset.value);
     if (local && !desktop)
       el<HTMLInputElement>("sim-token").disabled = busy || Boolean(run);
     host.classList.toggle('sim-has-run', Boolean(run));
@@ -721,20 +743,53 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     } catch (error) { report((error as Error).message, true); }
     finally { exampleLoading = false; if (!disposed) controls(); }
   };
-  el('sim-config-open').onclick = () => {
-    configurationPanel.hidden = false;
-    if (!el<HTMLInputElement>('sim-configuration-file').files?.length) el<HTMLInputElement>('sim-configuration-file').click();
-    else el<HTMLButtonElement>('sim-configuration-load').focus();
+  el('sim-config-open').onclick = async () => {
+    configurationPanel.hidden = !configurationPanel.hidden;
+    el('sim-config-open').setAttribute('aria-expanded', String(!configurationPanel.hidden));
+    if (configurationPanel.hidden || listingPresets) return;
+    listingPresets = true;
+    const previous = preset.value;
+    preset.replaceChildren(new Option('Đang tải danh sách…', ''));
+    controls();
+    try {
+      const { files }: { files: { id: string; name: string }[] } = await fleetApi('/api/simulation/configurations');
+      if (disposed) return;
+      preset.replaceChildren(new Option(files.length ? 'Chọn cấu hình có sẵn' : 'Không có tệp .traffic trong configs', ''),
+        ...files.map(file => new Option(file.name, file.id)));
+      if (files.some(file => file.id === previous)) preset.value = previous;
+    } catch {
+      preset.replaceChildren(new Option('Không tải được danh sách. Mở lại để thử lại.', ''));
+    } finally {
+      listingPresets = false;
+      if (!disposed) controls();
+    }
   };
-  el('sim-configuration-file').onchange = () => { el('sim-configuration-status').textContent = ''; controls(); };
+  configurationFile.onchange = () => {
+    if (configurationFile.files?.length) preset.value = '';
+    el('sim-configuration-status').textContent = '';
+    controls();
+  };
+  preset.onchange = () => {
+    configurationFile.value = '';
+    configurationFile.dispatchEvent(new Event('change'));
+  };
   el('sim-configuration-load').onclick = async () => {
-    const source = el<HTMLInputElement>('sim-configuration-file').files?.[0];
-    if (!source || busy || configurationLoading || comparison.busy()) return;
+    const file = configurationFile.files?.[0], id = preset.value;
+    if ((!file && !id) || busy || configurationLoading || exampleLoading || comparison.busy()) return;
     configurationLoading = true; controls();
     el('sim-configuration-status').textContent = 'Đang kiểm tra tệp cấu hình…';
     try {
-      if (!source.name.toLowerCase().endsWith('.traffic') || source.size > maximumConfigurationBytes) throw new Error('Chọn tệp .traffic tối đa 128 MB.');
-      const imported = readTrafficConfiguration(await source.arrayBuffer(), el<HTMLInputElement>('sim-configuration-policy').checked);
+      let source: { name: string; data: ArrayBuffer };
+      if (file) {
+        if (!file.name.toLowerCase().endsWith('.traffic') || file.size > maximumConfigurationBytes) throw new Error('Chọn tệp .traffic tối đa 128 MB.');
+        source = { name: file.name, data: await file.arrayBuffer() };
+      } else {
+        const remote = await fleetApi('/api/simulation/configuration', { id });
+        if (disposed) return;
+        if (remote.data.length > Math.ceil(maximumConfigurationBytes / 3) * 4) throw new Error('Tệp cấu hình tối đa 128 MB.');
+        source = { name: remote.name, data: decodeAsset(remote.data) };
+      }
+      const imported = readTrafficConfiguration(source.data, el<HTMLInputElement>('sim-configuration-policy').checked);
       if (disposed) return;
       const canvas = document.createElement('canvas'); canvas.width = imported.map.width; canvas.height = imported.map.height;
       const context = canvas.getContext('2d')!;
@@ -777,7 +832,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
         .querySelector<HTMLInputElement>("[name=groups]")!
         .value.trim();
       if (example) config = { ...example.settings };
-      const source = example ? new Blob([Uint8Array.from(atob(example.map.data), c => c.charCodeAt(0))], {type: 'image/png'}) : el<HTMLInputElement>("sim-map").files![0];
+      const source = example ? new Blob([decodeAsset(example.map.data)], {type: 'image/png'}) : el<HTMLInputElement>("sim-map").files![0];
       const [map, nodes, signals] = example ? [example.map, example.nodes, example.signals] : await Promise.all([
         file("sim-map", 12 * 1024 * 1024),
         file("sim-nodes", 2 * 1024 * 1024),
@@ -1151,7 +1206,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
         .finally(() => {
           inspecting = false;
         });
-    } else if (!serverMode && playing && !busy)
+    } else if (!serverMode && playing && !busy && !configurationLoading)
       void advance(
         fleet.linked()
           ? 0.1

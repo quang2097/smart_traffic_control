@@ -29,6 +29,24 @@ test('prepared website: one origin, protected example/template access, actual re
     const page = await call('/'); assert.equal(page.status, 200); assert.match(await page.text(), /id="app"/);
     assert.equal((await call('/api/simulation/example')).status, 401);
     assert.equal((await call('/api/simulation/example', cookies[1])).status, 403);
+    const list = '/api/simulation/configurations', load = '/api/simulation/configuration';
+    assert.equal((await call(list)).status, 401);
+    assert.equal((await call(list, cookies[1])).status, 403);
+    assert.equal((await call(load, '', {})).status, 401);
+    assert.equal((await call(load, cookies[1], {})).status, 403);
+    assert.equal((await call(load, cookies[0], { id: '../config/simulation.traffic' })).status, 404);
+    const { files } = await (await call(list, cookies[0])).json();
+    assert.ok(files.length > 0, 'Initialize the Traffic_Simulation submodule for this test');
+    for (const file of files) {
+      assert.deepEqual(Object.keys(file).sort(), ['id', 'name', 'size']);
+      assert.match(file.name, /\.traffic$/i);
+      assert.match(file.id, /^[a-f0-9]{24}$/);
+    }
+    const selected = files[0];
+    const bundle = await (await call(load, cookies[0], { id: selected.id })).json();
+    assert.equal(bundle.name, selected.name);
+    const configDir = new URL('../../../../submodule/Traffic_Simulation/configs/', import.meta.url);
+    assert.equal(bundle.data, await readFile(new URL(encodeURIComponent(selected.name), configDir), 'base64'));
     assert.equal((await call('/api/embedded/template/sketch.ino')).status, 401);
     assert.equal((await call('/api/embedded/template/sketch.ino', cookies[1])).status, 403);
     const template = await (await call('/api/embedded/template/MirrorController.h', cookies[0])).json();
