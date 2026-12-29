@@ -13,15 +13,25 @@ const env = { ...process.env, DATABASE_URL: process.env.DATABASE_URL || defaults
 const require = createRequire(import.meta.url);
 let child;
 async function run(command, args, cwd = root) {
-  child = spawn(command, args, { cwd, env, stdio: 'inherit', windowsHide: true });
+  const stdio = args.includes('--cloudflare') || args.includes('--ngrok') ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit';
+  child = spawn(command, args, { cwd, env, stdio, windowsHide: true });
   await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error(`${command} failed (${code}).`))); });
   child = undefined;
 }
 const npm = (args, cwd) => process.platform === 'win32' ? run('cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], cwd) : run('npm', args, cwd);
-process.on('SIGINT', () => child?.kill('SIGINT'));
-process.on('SIGTERM', () => child?.kill('SIGTERM'));
+// On Windows kill() can terminate Node before it has shut down its tunnel.
+function stopChild(signal) {
+  if (child?.connected) child.send('stop');
+  else child?.kill(signal);
+}
+process.on('SIGINT', () => stopChild('SIGINT'));
+process.on('SIGTERM', () => stopChild('SIGTERM'));
 try {
   if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Install Node.js 24 LTS or newer.');
+  const ngrok = process.argv.indexOf('--ngrok');
+  if (ngrok !== -1 && (process.argv.includes('--cloudflare') || !process.argv[ngrok + 1])) {
+    throw new Error('Use one tunnel at a time. Supply the assigned HTTPS address after --ngrok.');
+  }
   if (setup) {
     env.SEED_ROLE = 'admin';
     for (const directory of ['Web/frontend', 'Web/backend']) await npm(['ci'], join(root, directory));
@@ -54,5 +64,11 @@ try {
     if (example.input.policy && !next.latestDecision) throw new Error('The prepared policy did not perform inference.');
     console.log(`Ready: database, Native scenario ${example.scenario.version}${example.input.policy ? ', reviewed policy load and inference' : '. Fixed timing only; no reviewed deployment policy configured'}.`);
   } finally { await runtime.close(); }
-  if (!check) { console.log('Open http://localhost:3000 — one origin for the website and API. Ctrl+C stops the application; the database volume is preserved.'); await run(process.execPath, ['dist/server.js'], backend); }
+  if (!check) {
+    console.log('Open http://localhost:3000 — one origin for the website and API. Ctrl+C stops the application; the database volume is preserved.');
+    const args = ['dist/server.js'];
+    if (process.argv.includes('--cloudflare')) args.push('--cloudflare');
+    if (ngrok !== -1) args.push('--ngrok', process.argv[ngrok + 1]);
+    await run(process.execPath, args, backend);
+  }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -19,7 +19,7 @@ export async function mirrorExchange(req: Request, res: Response) {
       /^Bearer ([a-f0-9]{64})$/,
     )?.[1],
     body = req.body ?? {};
-  if (!token || !uuid.test(body.deviceId || "")) {
+  if (!token || typeof body.deviceId !== "string" || !uuid.test(body.deviceId)) {
     res.status(401).json({ message: "Invalid device credential." });
     return;
   }
@@ -32,10 +32,12 @@ export async function mirrorExchange(req: Request, res: Response) {
     res.status(400).json({ message: "Invalid mirror report." });
     return;
   }
+  // PostgreSQL returns lowercase UUIDs when revoking a device's cached access.
+  const deviceId = body.deviceId.toLowerCase();
   const hash = digest(token),
-    cached = cachedMirrorCredential(body.deviceId, hash);
+    cached = cachedMirrorCredential(deviceId, hash);
   if (cached) {
-    res.json(mirrorPacket(body.deviceId, cached.linkId));
+    res.json(mirrorPacket(deviceId, cached.linkId));
     return;
   }
   const result = await pool.query(
@@ -44,7 +46,7 @@ export async function mirrorExchange(req: Request, res: Response) {
     WHERE id=$1 AND token_hash=$2 AND enabled=true AND controller_mode='simulation_mirror' RETURNING id
   ) SELECT d.id,l.id AS link_id FROM device d LEFT JOIN embedded_simulation_links l ON l.device_id=d.id`,
     [
-      body.deviceId,
+      deviceId,
       hash,
       body.bootId,
       JSON.stringify({ phase: "simulation_mirror", phases: body.phases }),
@@ -58,8 +60,8 @@ export async function mirrorExchange(req: Request, res: Response) {
   }
   // Bound database writes to one per device per second while serving 100ms
   // phase snapshots. Enrollment changes and unlink invalidate this cache.
-  rememberMirrorCredential(body.deviceId, hash, result.rows[0].link_id);
-  res.json(mirrorPacket(body.deviceId, result.rows[0].link_id));
+  rememberMirrorCredential(deviceId, hash, result.rows[0].link_id);
+  res.json(mirrorPacket(deviceId, result.rows[0].link_id));
 }
 
 // Mounted after the parent router's admin authentication.
@@ -113,7 +115,7 @@ export function embeddedMirrorAdmin() {
     res.status(201).json({ intersectionId, deviceId, token, controllerMode });
   });
   router.post("/devices/:id/link", async (req, res) => {
-    const deviceId = String(req.params.id),
+    const deviceId = String(req.params.id).toLowerCase(),
       { runId, source, groups } = req.body ?? {};
     if (
       !uuid.test(deviceId) ||

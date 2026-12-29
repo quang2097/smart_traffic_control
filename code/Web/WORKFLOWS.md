@@ -22,6 +22,8 @@ Web, Desktop and Android share this navigation. Signing in opens **Tổng quan**
 
 Administrators can click **Xóa nút giao** directly on a junction card in monitoring or management. Confirmation identifies the junction and explains removal of its history and associated ESP32. Cancel leaves it intact. Deletion also revokes its live simulation link and refreshes the overview. Concurrent changes require reloading before deletion.
 
+To keep the junction and its timings, open **Quản lý → Bộ điều khiển ESP32 → Điều khiển & quản lý thiết bị** on the device card. Choose **Xóa thiết bị** and confirm the device and junction names. This revokes the device token and removes the device's commands, history and simulation link. A command already received by the board can still run. The junction becomes available for a replacement controller.
+
 The hardware traffic-camera page is hidden from navigation, startup preferences and overview shortcuts by default. Simulated queue-camera measurements and local video experiments remain available.
 
 Monitoring colors are calculated from saved timings and the server clock. Device reports belong to **Bộ điều khiển ESP32**. The overview presents configuration counts and connectivity, without treating them as confirmed lamp output or AI performance measurements. Failed requests show unavailable values and a retry action.

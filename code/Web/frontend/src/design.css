@@ -400,6 +400,10 @@ footer { font-size: .75rem; line-height: 1.6; color: var(--muted); flex-wrap: wr
 .embedded-panel > details > summary { font-size: 1.05rem; font-weight: 700; color: var(--text); }
 .embedded-registration { padding: 1rem 1.25rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-block: 1rem; box-shadow: var(--shadow-sm); }
 .embedded-registration form { max-width: 640px; }
+.embedded-registration [role=status] { font-size: .875rem; margin-block: .5rem; }
+.embedded-registration .embedded-feedback { padding: .75rem 1rem; background: var(--surface-tint); border-left: 3px solid var(--accent); }
+.embedded-registration .embedded-feedback.error { color: var(--danger); background: var(--error-bg); border-color: currentColor; }
+#embedded-credentials { scroll-margin-block: 6rem; }
 .embedded-panel article { margin: 1rem 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; box-shadow: var(--shadow-sm); }
 .embedded-panel button { min-height: 44px; margin: .25rem .375rem .25rem 0; }
 .embedded-panel details > p { font-size: .875rem; color: var(--muted); }

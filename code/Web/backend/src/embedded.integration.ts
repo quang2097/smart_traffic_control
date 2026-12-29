@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { app } from './app.js';
 import { pool } from './db.js';
 import { digest, newToken } from './security.js';
+import { mirrorPacket } from './simulation-mirror.js';
 
 test('ESP32 provisioning, scoped credentials, immutable queued commands, acknowledgments and reboot recovery', async () => {
   const users: string[] = [], intersectionId=randomUUID();
@@ -17,6 +18,11 @@ test('ESP32 provisioning, scoped credentials, immutable queued commands, acknowl
     assert.equal((await call('/devices')).status,401);assert.equal((await call('/devices',cookies.user)).status,403);
     const enroll=await call('/devices',cookies.admin,{intersectionId,name:'ESP32 test'});assert.equal(enroll.status,201);
     const credential=await enroll.json();
+    const duplicate=await call('/devices',cookies.admin,{intersectionId,name:'Another ESP32'});
+    assert.equal(duplicate.status,409);
+    assert.equal((await duplicate.json()).token,undefined);
+    const devices=(await (await call('/devices',cookies.admin)).json()).devices;
+    assert.deepEqual(devices.filter((d:any)=>d.intersection_id===intersectionId).map((d:any)=>d.id),[credential.deviceId]);
     assert.equal((await pool.query('SELECT token_hash FROM embedded_devices WHERE id=$1',[credential.deviceId])).rows[0].token_hash,digest(credential.token));
     const path=`/devices/${credential.deviceId}/queue`,firstRequest=randomUUID();
     const first=await call(path,cookies.admin,{redAxis:'north_south',redSeconds:10,requestId:firstRequest});assert.equal(first.status,201);const a=(await first.json()).command;
@@ -74,6 +80,46 @@ test('ESP32 provisioning, scoped credentials, immutable queued commands, acknowl
     try { assert.equal((await call('/devices',cookies.admin)).status,200); assert.equal(queries,2,'One auth lookup plus one batched device query'); }
     finally {pool.query=originalQuery;}
     assert.equal((await call(path,cookies.user,{redAxis:'north_south',redSeconds:25,requestId:randomUUID()})).status,403);
+
+    const deletion = management + '/delete';
+    const confirmation = { deviceId: credential.deviceId };
+    const intersection = () => pool.query('SELECT * FROM intersections WHERE id=$1', [intersectionId]);
+    const original = (await intersection()).rows;
+    assert.equal((await call(deletion, '', confirmation)).status, 401);
+    assert.equal((await call(deletion, cookies.user, confirmation)).status, 403);
+    assert.equal((await call(deletion, cookies.admin, { deviceId: randomUUID() })).status, 400);
+    assert.equal((await exchange(rotated.token)).status, 200);
+    const removed = await call(deletion, cookies.admin, confirmation);
+    assert.equal(removed.status, 200);
+    assert.deepEqual(await removed.json(), { deleted: true, ...confirmation });
+    assert.equal((await exchange(rotated.token)).status, 401);
+    assert.equal((await call(deletion, cookies.admin, confirmation)).status, 404);
+    assert.deepEqual((await intersection()).rows, original);
+    assert.equal((await pool.query('SELECT 1 FROM embedded_commands WHERE device_id=$1', [credential.deviceId])).rowCount, 0);
+    assert.equal((await pool.query('SELECT 1 FROM embedded_device_events WHERE device_id=$1', [credential.deviceId])).rowCount, 0);
+
+    // Reuse the same intersection and delete a board with an active mirror link.
+    const replacement = await call('/devices', cookies.admin, { intersectionId, name: 'Replacement', controllerMode: 'simulation_mirror' });
+    assert.equal(replacement.status, 201);
+    const mirror = await replacement.json();
+    const observation = Array(28).fill(0);
+    observation[4] = 2;
+    const link = await call(`/devices/${mirror.deviceId}/link`, cookies.admin, {
+      source: 'client', groups: [0, 1], runId: randomUUID(), playing: true,
+      frame: { group_count: 2, time: 0, done: false, observation },
+    });
+    assert.equal(link.status, 201);
+    const linkId = (await link.json()).link.id;
+    const mirrorReport = () => fetch(base + '/mirror/exchange', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + mirror.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: mirror.deviceId.toUpperCase(), bootId: 'a'.repeat(32), phases: [0,0,0,0] }),
+    });
+    assert.equal((await (await mirrorReport()).json()).snapshot.linkId, linkId);
+    assert.equal((await call(`/devices/${mirror.deviceId}/delete`, cookies.admin, {deviceId: mirror.deviceId})).status, 200);
+    assert.equal((await mirrorReport()).status, 401);
+    assert.equal(mirrorPacket(mirror.deviceId, linkId).snapshot, null);
+    assert.equal((await pool.query('SELECT 1 FROM embedded_simulation_links WHERE device_id=$1', [mirror.deviceId])).rowCount, 0);
+    assert.deepEqual((await intersection()).rows, original);
   } finally {
     await pool.query('DELETE FROM intersections WHERE id=$1',[intersectionId]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[users]);
     await new Promise<void>(resolve=>server.close(()=>resolve()));await pool.end();

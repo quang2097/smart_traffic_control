@@ -26,6 +26,23 @@ An existing `Web/backend/.env` and `DATABASE_URL` are preserved; back up the sel
 
 Normal backend startup creates a missing configured startup admin as well. For login trouble, run `npm --prefix Web/backend run user:check` to check account existence, active/admin status and password match without showing the secret. `npm --prefix Web/backend run admin:ensure` provisions the missing configured admin. Existing-account password changes use the application's password-change/recovery flow.
 
+## Share a temporary demo through Cloudflare
+
+After the first local setup, stop the local demo to free port 3000. Run the following commands from `code` in PowerShell. The first command is an optional offline check. It builds the web client and server and tests the connector using a local fixture.
+
+```powershell
+.\Start-Demo-Cloudflare.ps1 -Check
+.\Start-Demo-Cloudflare.ps1
+```
+
+The launcher requires `cloudflared` on PATH. It starts the prepared demo, runs a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) and prints the temporary HTTPS address. Keep PowerShell open. Anyone with that URL can reach the demo. Sign-in, roles and device authentication still apply. You can also sign in at [localhost](http://localhost:3000). Use test data and demo accounts. This launcher uses development settings.
+
+For Wokwi, open **Quản lý → Bộ điều khiển ESP32** as an admin and choose **Public Gateway**. Replace the Wokwi project's `sketch.ino` with the current download from the guide. The form fills in the tunnel address while the server looks up its verified HTTPS root. If the lookup fails after three attempts, the page offers the ESP32's built-in certificate bundle. Leave CA empty in that case. If the board reports that its build needs a PEM, enter the verified root in **Kết nối Wokwi & HTTPS nâng cao**.
+
+Select **Hàng đợi timer cục bộ** for queue mode when creating a new intersection. For a registered device, reuse the saved credentials or choose **Điều khiển & quản lý thiết bị → Tạo lại mã kết nối** if you lost the token. Regeneration invalidates the previous token. Paste the private one-line JSON into Serial Monitor at 115200 baud while the controller is idle and press Enter. One restart is expected. Look for `Wi-Fi connected` followed by `ESP32 connected: server accepted the device report (HTTP 200).` The phase snapshot message only describes the local lights.
+
+Press `Ctrl+C` to stop the website and tunnel. Each new Quick Tunnel has a new address. Update `server` and replace `ca` with the current root, or remove `ca` when using the built-in bundle. Keep the same device ID and token if they are still valid.
+
 ## Prepare the AI model
 
 The packaged scenario includes matching PNG, network and fixed timing files with SHA-256 integrity checks. It is version **1.0.0**, from Native revision `9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb`. No test policy is presented as a trained demonstration. Without an approved model, **Nạp ví dụ** runs **Chu kỳ cố định** and says so. Trusted compatible policies can also be imported under advanced setup.
@@ -58,7 +75,7 @@ Waiting time means cumulative stopped seconds per observed vehicle, including co
 
 Follow **Quản lý → Bộ điều khiển ESP32**: choose the network path, create a Demo device, open the linked Wokwi ESP32 project, download the five maintained source/circuit files and paste the private one-line configuration into Serial Monitor. The template uses this repository's `sketch.ino`, `StrictController.h`, `MirrorController.h`, `diagram.json` and `libraries.txt`; no separately published project ID is required.
 
-The Public Gateway needs a public backend and cannot reach local/private addresses. The Private Gateway requires a paid plan and its local gateway application; this launcher uses `http://host.wokwi.internal:3000`. HTTPS firmware also needs the appropriate CA PEM. See [Wokwi networking](https://docs.wokwi.com/guides/esp32-wifi).
+The Public Gateway needs a public backend and cannot reach local/private addresses. The Private Gateway requires a paid plan and its local gateway application. This launcher uses `http://host.wokwi.internal:3000`. For custom HTTPS servers supply the verified root CA PEM. See [Wokwi networking](https://docs.wokwi.com/guides/esp32-wifi).
 
 In **Mô phỏng giao thông**, load the example using server computation, choose your ESP32 and click **Kết nối Wokwi**. You can click before Wokwi starts: the application waits for the first fresh report, then creates the connection automatically. **Hủy chờ kết nối** cancels the wait. The prepared fixed-timing example works without an AI model; a loaded AI model uses the same connection flow. Clusters A–D default to groups 1–4, with mapping available in the setup details. An existing device/run connection is never silently replaced.
 

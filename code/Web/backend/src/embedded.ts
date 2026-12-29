@@ -4,6 +4,7 @@ import { pool } from "./db.js";
 import { digest, newToken } from "./security.js";
 import { embeddedMirrorAdmin, mirrorExchange } from "./embedded-mirror.js";
 import { forgetMirror } from "./simulation-mirror.js";
+import { activeTunnel } from "./quick-tunnel.js";
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 
@@ -210,7 +211,7 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
         device.last_red_axis === "north_south" ? "east_west" : "north_south";
       delete device.last_red_axis;
     }
-    res.json({ devices, simulation: true, serverTime: new Date() });
+    res.json({ devices, simulation: true, serverTime: new Date(), tunnel: activeTunnel });
   });
   router.post("/devices", async (req, res) => {
     const { intersectionId, name, controllerMode = "queue" } = req.body ?? {};
@@ -256,6 +257,25 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
       message:
         "Lưu thông tin này để nhập qua Serial. Token chỉ hiển thị một lần.",
     });
+  });
+  router.post("/devices/:id/delete", async (req, res) => {
+    const id = req.params.id;
+    if (!uuid.test(id) || req.body?.deviceId !== id) {
+      res.status(400).json({ message: "Kiểm tra lại mã thiết bị cần xóa." });
+      return;
+    }
+    // One atomic delete cascades to commands, device events and the simulation
+    // link. The parent intersection and its timing history stay intact.
+    const { rows } = await pool.query(
+      "DELETE FROM embedded_devices WHERE id=$1 RETURNING id",
+      [id],
+    );
+    if (!rows.length) {
+      res.status(404).json({ message: "Thiết bị không còn tồn tại." });
+      return;
+    }
+    forgetMirror(rows[0].id);
+    res.json({ deleted: true, deviceId: rows[0].id });
   });
   router.post("/devices/:id/credential", async (req, res) => {
     if (!uuid.test(String(req.params.id))) {

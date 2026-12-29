@@ -7,14 +7,16 @@ import express, {
   type NextFunction,
 } from "express";
 import { randomInt, randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { fileURLToPath } from 'node:url';
 import cors from "cors";
 import helmet from "helmet";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import nodemailer from "nodemailer";
 import { pool } from "./db.js";
 import { trafficRouter } from "./traffic.js";
 import { allowedOrigins } from "./origins.js";
+import { activeTunnel, tunnelHost } from "./quick-tunnel.js";
 import { recoveryRouter } from "./recovery.js";
 import { cameraRouter } from './cameras.js';
 import {
@@ -51,12 +53,12 @@ const mail = process.env.SMTP_HOST
   : null;
 const otpCookieName = production ? "__Host-traffic_otp" : "traffic_otp";
 const cookieName = production ? "__Host-traffic_session" : "traffic_session";
-const cookieOptions = {
+const cookieOptions = (req: Request) => ({
   httpOnly: true,
-  secure: production,
+  secure: production || tunnelHost(req.headers.host),
   sameSite: "lax" as const,
   path: "/",
-};
+});
 function sessionToken(req: Request, name = cookieName) {
   const value = req.headers.cookie
     ?.split(";")
@@ -71,7 +73,11 @@ app.disable("x-powered-by");
 app.use(helmet({
   contentSecurityPolicy: { directives: { mediaSrc: ["'self'", "blob:"] } },
 }));
-app.use(cors({ origin: [...origins], credentials: true }));
+// A tunnel is a separate same-origin website. Trust only its active address.
+function requestOrigins(req: Request) {
+  return activeTunnel && tunnelHost(req.headers.host) ? new Set([activeTunnel.server]) : origins;
+}
+app.use(cors<Request>((req, done) => done(null, { origin: [...requestOrigins(req)], credentials: true })));
 
 // The Vite frontend owns the login page during local development.
 if (!production && process.env.SERVE_FRONTEND !== 'true') {
@@ -87,7 +93,7 @@ app.use("/api", (req, res, next) => {
   if (
     !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
     req.headers.origin &&
-    !origins.has(req.headers.origin)
+    !requestOrigins(req).has(req.headers.origin)
   ) {
     res.status(403).json({ message: "Nguồn yêu cầu không hợp lệ." });
     return;
@@ -100,6 +106,17 @@ app.use(express.json({ limit: "8kb" }));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
+  keyGenerator: req => {
+    // ngrok appends the visitor address after any client-supplied entries.
+    const ip = req.socket.remoteAddress || "";
+    const visitor = activeTunnel?.provider === 'ngrok'
+      ? req.get("X-Forwarded-For")?.split(',').at(-1)?.trim()
+      : req.get("CF-Connecting-IP");
+    if (tunnelHost(req.headers.host) && (ip === "127.0.0.1" || ip === "::ffff:127.0.0.1") && visitor && isIP(visitor)) {
+      return ipKeyGenerator(visitor);
+    }
+    return ipKeyGenerator(ip);
+  },
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {
@@ -169,7 +186,7 @@ app.post("/api/auth/login", limiter, async (req, res) => {
     client.release();
   }
   res.cookie(cookieName, token, {
-    ...cookieOptions,
+    ...cookieOptions(req),
     ...(remember ? { maxAge: duration } : {}),
   });
   res.json({
@@ -187,7 +204,7 @@ app.get("/api/auth/me", async (req, res) => {
     [digest(token)],
   );
   if (!rows[0]) {
-    res.clearCookie(cookieName, cookieOptions);
+    res.clearCookie(cookieName, cookieOptions(req));
     res.status(401).json({ message: "Phiên đăng nhập đã hết hạn." });
     return;
   }
@@ -199,7 +216,7 @@ app.post("/api/auth/logout", async (req, res) => {
     await pool.query("DELETE FROM sessions WHERE token_hash=$1", [
       digest(token),
     ]);
-  res.clearCookie(cookieName, cookieOptions).status(204).end();
+  res.clearCookie(cookieName, cookieOptions(req)).status(204).end();
 });
 app.post("/api/auth/users", limiter, async (req, res) => {
   const token = sessionToken(req);
@@ -306,7 +323,7 @@ app.post("/api/auth/forgot-password", limiter, async (req, res) => {
       }
     }
   }
-  res.cookie(otpCookieName, challenge, { ...cookieOptions, maxAge: 5 * 60 * 1000 }).json({
+  res.cookie(otpCookieName, challenge, { ...cookieOptions(req), maxAge: 5 * 60 * 1000 }).json({
     challengeId,
     message: "Nếu thông tin khớp với tài khoản, mã OTP sẽ được gửi đến email đã đăng ký. Mã có hiệu lực 5 phút. Chờ 60 giây trước khi yêu cầu mã mới.",
   });
@@ -341,7 +358,7 @@ app.post("/api/auth/verify-otp", limiter, async (req, res) => {
     await client.query("INSERT INTO password_resets(token_hash,user_id,expires_at,request_name,request_phone,request_account_id) VALUES($1,$2,now()+interval '15 minutes',$3,$4,$5)", [digest(token), otp.user_id, otp.request_name, otp.request_phone, otp.request_account_id]);
     await client.query("DELETE FROM email_otps WHERE challenge_hash=$1", [challengeId]);
     await client.query("COMMIT");
-    res.clearCookie(otpCookieName, cookieOptions).json({ token });
+    res.clearCookie(otpCookieName, cookieOptions(req)).json({ token });
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -390,7 +407,7 @@ app.post("/api/auth/change-password", limiter, async (req, res) => {
     );
     if (!rows[0] || session.rows[0]?.user_id !== rows[0].id) {
       await client.query("ROLLBACK");
-      res.clearCookie(cookieName, cookieOptions).status(401).json({ message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." });
+      res.clearCookie(cookieName, cookieOptions(req)).status(401).json({ message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." });
       return;
     }
     if (typeof verificationToken !== 'string' || !/^[a-f0-9]{64}$/.test(verificationToken)) {
@@ -408,7 +425,7 @@ app.post("/api/auth/change-password", limiter, async (req, res) => {
     await client.query("DELETE FROM email_otps WHERE user_id=$1", [rows[0].id]);
     await client.query("DELETE FROM password_resets WHERE user_id=$1", [rows[0].id]);
     await client.query("COMMIT");
-    res.clearCookie(cookieName, cookieOptions).json({ message: "Đã đổi mật khẩu. Vui lòng đăng nhập bằng mật khẩu mới." });
+    res.clearCookie(cookieName, cookieOptions(req)).json({ message: "Đã đổi mật khẩu. Vui lòng đăng nhập bằng mật khẩu mới." });
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -459,7 +476,7 @@ app.post("/api/auth/reset-password", limiter, async (req, res) => {
     ]);
     await client.query("COMMIT");
     res
-      .clearCookie(cookieName, cookieOptions)
+      .clearCookie(cookieName, cookieOptions(req))
       .json({ message: "Đã đặt lại mật khẩu. Vui lòng đăng nhập." });
   } catch (error) {
     await client.query("ROLLBACK");

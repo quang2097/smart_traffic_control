@@ -40,6 +40,11 @@ test('ESP32 management paths preserve the native request allowlist and read-only
   assert.ok(validateRequest(base,'/api/embedded/devices/abcd-1234/history'));
   assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/history',{}));
   assert.throws(()=>validateRequest(base,'/api/embedded/devices/abcd-1234/delete',{}));
+  const deletion = '/api/embedded/devices/abcd-1234/delete';
+  assert.throws(()=>validateRequest(base, deletion));
+  assert.throws(()=>validateRequest(base, deletion, {deviceId:'abcd-4321'}));
+  assert.ok(validateRequest(base, deletion, {deviceId:'abcd-1234'}));
+  assert.throws(()=>validateRequest(base, '/api/embedded/devices/abcd-1234/delete-all', {deviceId:'abcd-1234'}));
 });
 
 test('junction removal is an explicit request without widening the native API allowlist', () => {

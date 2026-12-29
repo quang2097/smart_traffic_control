@@ -3,10 +3,12 @@ import { pollWhileVisible } from "./visible-polling";
 import { request } from './connection';
 import { exportFile } from './export-file';
 import { signalName } from './simulation-results';
+import { connectionIssue, enrollmentChoices, type Intersection, type PublicTunnel } from './embedded-registration';
 type Api = (path: string, body?: unknown) => Promise<any>;
 type Device = {
   id: string;
   name: string;
+  intersection_id: string;
   intersection_name: string;
   enabled: boolean;
   online: boolean;
@@ -53,30 +55,107 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
   const host = document.createElement("section");
   host.className = "embedded-panel";
   parent.append(host);
-  host.innerHTML = `<details open><summary>ESP32 · Bộ điều khiển Wokwi</summary><p>Thời gian hiện tại được khóa trên ESP32. Chỉ thêm lệnh cho pha kế tiếp; không chỉnh sửa pha đang chạy. Sau mỗi pha có vàng 3s và đỏ toàn phần 2s. Chưa có lệnh mới hoặc mất kết nối: giữ đỏ toàn phần sau khi hoàn thành pha hiện tại.</p><p class="muted">Dữ liệu bên dưới do thiết bị báo cáo, không phải cảm biến xác nhận đèn. Đăng ký chế độ demo để liên kết một model simulation với một ESP32 trong không gian Mô phỏng. Demo có 4 nhóm đèn và dùng pha Native; mất nguồn mô phỏng sẽ giữ đỏ.</p><label for="embedded-server">Địa chỉ backend mà Wokwi truy cập được<input id="embedded-server" type="url" value="http://host.wokwi.internal:3000"></label><label for="embedded-ca">CA cho HTTPS (để trống nếu dùng HTTP qua private gateway)<textarea id="embedded-ca" rows="2" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><form id="embedded-enroll"><label for="embedded-intersection">Nút giao<select id="embedded-intersection" name="intersectionId" required><option value="">Đang tải…</option></select></label><label for="embedded-name">Tên ESP32<input id="embedded-name" name="name" required maxlength="120" placeholder="ESP32 Wokwi 01"></label><button type="submit">Đăng ký ESP32</button></form><form id="embedded-system"><h3>Đăng ký hệ thống đèn mới · quản trị viên</h3><label>Tên hệ thống<input name="name" required maxlength="120"></label><label>Vị trí<input name="location" required maxlength="240"></label><label>Chế độ ESP32<select name="controllerMode"><option value="simulation_mirror">Mô phỏng Wokwi · theo pha mô phỏng</option><option value="queue">Hàng đợi timer cục bộ</option></select></label><button type="submit">Tạo nút giao và ESP32</button></form><div id="embedded-credentials" hidden><p>Thông tin kết nối chỉ hiện một lần. Dán JSON một dòng này vào Serial Monitor của ESP32 khi hai hướng đang đỏ. Không đưa token vào mã nguồn Wokwi.</p><textarea id="embedded-json" readonly rows="5" aria-label="Cấu hình Serial ESP32"></textarea></div><div class="dashboard-heading"><h3>Thiết bị & hàng đợi pha</h3><button type="button" id="embedded-refresh">Tải lại thiết bị</button></div><p id="embedded-message" role="status" aria-live="polite"></p><label>Tìm thiết bị<input id="embedded-search" type="search"></label><p id="embedded-count"></p><button type="button" id="embedded-prev">Trang trước</button><button type="button" id="embedded-next">Trang sau</button><div id="embedded-devices"></div></details>`;
+  host.innerHTML = `<details open><summary>ESP32 · Bộ điều khiển Wokwi</summary><p>Thời gian hiện tại được khóa trên ESP32. Chỉ thêm lệnh cho pha kế tiếp; không chỉnh sửa pha đang chạy. Sau mỗi pha có vàng 3s và đỏ toàn phần 2s. Chưa có lệnh mới hoặc mất kết nối: giữ đỏ toàn phần sau khi hoàn thành pha hiện tại.</p><p class="muted">Dữ liệu bên dưới do thiết bị báo cáo, không phải cảm biến xác nhận đèn. Đăng ký chế độ demo để liên kết một model simulation với một ESP32 trong không gian Mô phỏng. Demo có 4 nhóm đèn và dùng pha Native; mất nguồn mô phỏng sẽ giữ đỏ.</p><label for="embedded-server">Địa chỉ backend mà Wokwi truy cập được<input id="embedded-server" type="url" value="http://host.wokwi.internal:3000"></label><label for="embedded-ca">CA gốc cho HTTPS (để trống khi dùng bộ chứng chỉ tích hợp hoặc HTTP)<textarea id="embedded-ca" rows="2" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><form id="embedded-enroll"><label for="embedded-intersection">Nút giao<select id="embedded-intersection" name="intersectionId" required><option value="">Đang tải…</option></select></label><label for="embedded-name">Tên ESP32<input id="embedded-name" name="name" required maxlength="120" placeholder="ESP32 Wokwi 01"></label><button type="submit">Đăng ký ESP32</button></form><form id="embedded-system"><h3>Đăng ký hệ thống đèn mới · quản trị viên</h3><label>Tên hệ thống<input name="name" required maxlength="120"></label><label>Vị trí<input name="location" required maxlength="240"></label><label>Chế độ ESP32<select name="controllerMode"><option value="simulation_mirror">Mô phỏng Wokwi · theo pha mô phỏng</option><option value="queue">Hàng đợi timer cục bộ</option></select></label><button type="submit">Tạo nút giao và ESP32</button></form><div id="embedded-credentials" hidden><p>Thông tin kết nối chỉ hiện một lần. Dán JSON một dòng này vào Serial Monitor của ESP32 khi hai hướng đang đỏ. Không đưa token vào mã nguồn Wokwi.</p><textarea id="embedded-json" readonly rows="5" aria-label="Cấu hình Serial ESP32"></textarea></div><div class="dashboard-heading"><h3>Thiết bị & hàng đợi pha</h3><button type="button" id="embedded-refresh">Tải lại thiết bị</button></div><p id="embedded-message" role="status" aria-live="polite"></p><label>Tìm thiết bị<input id="embedded-search" type="search"></label><p id="embedded-count"></p><button type="button" id="embedded-prev">Trang trước</button><button type="button" id="embedded-next">Trang sau</button><div id="embedded-devices"></div></details>`;
   const outer = host.querySelector<HTMLDetailsElement>('details')!;
   const guide = document.createElement('details'); guide.className = 'wokwi-guide';
-  guide.innerHTML = `<summary>Hướng dẫn từng bước kết nối mạch ESP32 trên Wokwi (5 bước)</summary><ol><li><strong>Chọn mạng trước khi tạo cấu hình.</strong><label>Đường kết nối<select id="embedded-network"><option value="public">Backend công khai · Public Gateway</option><option value="private">Backend trên máy này · Private Gateway (gói trả phí)</option></select></label><p id="embedded-network-help"></p></li><li><strong>Tạo nút giao và ESP32</strong> với chế độ Demo bên dưới.</li><li><a href="https://wokwi.com/projects/new/esp32" target="_blank" rel="noopener noreferrer">Mở dự án ESP32 trên Wokwi</a>. Dùng các tệp được duy trì cùng phiên bản ứng dụng:<div id="embedded-template-files">${['sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].map(name => `<button type="button" data-template="${name}">Tải ${name}</button>`).join('')}</div></li><li>Sao chép cấu hình riêng tư và dán một dòng vào Serial Monitor. Chờ thiết bị báo cáo <strong>Có báo cáo mới</strong>. Token chỉ xuất hiện một lần; không dán vào mã nguồn công khai.</li><li><a href="#simulation">Mở Mô phỏng giao thông</a>, nạp ví dụ và nhấn Kết nối Wokwi. Ứng dụng chờ báo cáo rồi tự liên kết; nhấn Phát để hiển thị pha đèn.</li></ol><p>Kết nối chưa thành công: kiểm tra gateway đã bật, địa chỉ backend có thể truy cập, CA HTTPS và cấu hình Serial. Nút Tải lại thiết bị kiểm tra báo cáo thật từ ESP32.</p><a href="https://docs.wokwi.com/guides/esp32-wifi" target="_blank" rel="noopener noreferrer">Hướng dẫn mạng chính thức của Wokwi</a>`;
+  guide.innerHTML = `<summary>Hướng dẫn từng bước kết nối mạch ESP32 trên Wokwi (5 bước)</summary><ol><li><strong>Chọn mạng trước khi tạo cấu hình.</strong>Mở Đăng ký thiết bị và chọn đường kết nối.</li><li><strong>Chọn thiết bị.</strong> Dùng mã đã lưu cho ESP32 hiện có và cập nhật địa chỉ máy chủ và CA khi chuyển giữa ngrok và Cloudflare. Nếu mất mã, chọn “Tạo lại mã kết nối”. Với thiết bị mới, chọn chế độ Demo để liên kết mô phỏng hoặc Hàng đợi để chạy lệnh cục bộ.</li><li><a href="https://wokwi.com/projects/new/esp32" target="_blank" rel="noopener noreferrer">Mở dự án ESP32 trên Wokwi</a>. Dùng các tệp được duy trì cùng phiên bản ứng dụng:<div id="embedded-template-files">${['sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].map(name => `<button type="button" data-template="${name}">Tải ${name}</button>`).join('')}</div></li><li>Dán cấu hình JSON trên một dòng vào Serial Monitor (115200 baud) rồi nhấn Enter. Sau khi khởi động lại, chờ <code>Wi-Fi connected</code>, tiếp theo là <code>ESP32 connected</code>. Trang này sẽ hiện <strong>Có báo cáo mới</strong>. Giữ kín token và không dán vào mã nguồn công khai.</li><li>Với chế độ Demo, <a href="#simulation">mở Mô phỏng giao thông</a>, nạp ví dụ và nhấn Kết nối Wokwi. Ứng dụng chờ báo cáo rồi tự liên kết. Nhấn Phát để hiển thị pha đèn. Với chế độ Hàng đợi, thêm lệnh trong mục Điều khiển &amp; quản lý thiết bị.</li></ol><p>Kết nối chưa thành công: kiểm tra gateway đã bật, địa chỉ backend có thể truy cập, CA HTTPS và cấu hình Serial. Nút Tải lại thiết bị kiểm tra báo cáo thật từ ESP32.</p><a href="https://docs.wokwi.com/guides/esp32-wifi" target="_blank" rel="noopener noreferrer">Hướng dẫn mạng chính thức của Wokwi</a>`;
   outer.querySelector('summary')!.after(guide);
   const registration = document.createElement('details'); registration.className = 'embedded-registration';
-  registration.innerHTML = '<summary>+ Đăng ký thiết bị</summary>';
+  registration.innerHTML = `<summary>+ Đăng ký thiết bị</summary>
+    <label>Đường kết nối<select id="embedded-network"><option value="public">Backend công khai · Public Gateway</option><option value="private">Backend trên máy này · Private Gateway (gói trả phí)</option></select></label><p id="embedded-network-help"></p>`;
   const advanced = document.createElement('details'); advanced.innerHTML = '<summary>Kết nối Wokwi & HTTPS nâng cao</summary>';
   for (const label of [...outer.querySelectorAll(':scope > label')]) if (label.querySelector('#embedded-server,#embedded-ca')) advanced.append(label);
   for (const [id, title] of [['embedded-enroll','Đăng ký cho nút giao hiện có'], ['embedded-system','Tạo nút giao và thiết bị mới']]) {
     const step = document.createElement('details'); step.innerHTML = `<summary>${title}</summary>`; step.append(host.querySelector(`#${id}`)!); registration.append(step);
   }
   registration.append(advanced, host.querySelector('#embedded-credentials')!);
-  outer.append(registration);
+  guide.after(registration);
   advanced.open = true;
   const network = host.querySelector<HTMLSelectElement>('#embedded-network')!;
   const serverField = host.querySelector<HTMLInputElement>('#embedded-server')!;
+  const caField = host.querySelector<HTMLTextAreaElement>('#embedded-ca')!;
+  const networkHint = host.querySelector<HTMLElement>('#embedded-network-help')!;
+  const enroll = host.querySelector<HTMLFormElement>('#embedded-enroll')!;
+  const intersection = host.querySelector<HTMLSelectElement>('#embedded-intersection')!;
+  const enrollButton = enroll.querySelector<HTMLButtonElement>('button[type=submit]')!;
+  const availability = document.createElement('p');
+  availability.setAttribute('role', 'status');
+  intersection.parentElement!.after(availability);
+  enrollButton.disabled = true;
+  const feedback = document.createElement('p');
+  feedback.className = 'embedded-feedback';
+  feedback.setAttribute('role', 'status');
+  feedback.hidden = true;
+  function registrationFeedback(form: HTMLFormElement, message: string, error = false) {
+    form.append(feedback);
+    delete feedback.dataset.connection;
+    feedback.textContent = message;
+    feedback.hidden = !message;
+    feedback.classList.toggle('error', error);
+  }
+  function validateConnection(form?: HTMLFormElement) {
+    const issue = connectionIssue(serverField.value, caField.value, network.value === 'public', tunnel);
+    if (!issue) return true;
+    if (form) {
+      registrationFeedback(form, issue.message, true);
+      feedback.dataset.connection = issue.field;
+    }
+    else report(issue.message);
+    registration.open = advanced.open = true;
+    const field = issue.field === 'ca' ? caField : serverField;
+    field.setAttribute('aria-invalid', 'true');
+    field.setCustomValidity(issue.message);
+    field.focus();
+    field.reportValidity();
+    return false;
+  }
+  function clearConnectionIssue() {
+    if (feedback.dataset.connection) feedback.hidden = true;
+    for (const field of [serverField, caField]) {
+      field.removeAttribute('aria-invalid');
+      field.setCustomValidity('');
+    }
+  }
+  advanced.addEventListener('input', clearConnectionIssue);
+  let tunnel: PublicTunnel | undefined;
+  function syncTunnel() {
+    if (network.value !== 'public' || !tunnel) return;
+    if (!serverField.value) serverField.value = tunnel.server;
+    if (serverField.value !== tunnel.server) return;
+    if (!caField.value && (tunnel.ca || tunnel.useDeviceCa)) {
+      caField.value = tunnel.ca ?? '';
+      clearConnectionIssue();
+      if (feedback.dataset.connection === 'ca') {
+        delete feedback.dataset.connection;
+        feedback.hidden = false;
+        feedback.textContent = 'Đã sẵn sàng kết nối HTTPS. Nhấn đăng ký lại để lấy cấu hình ESP32.';
+        feedback.classList.remove('error');
+      }
+    }
+    const provider = tunnel.provider === 'ngrok' ? 'ngrok' : 'Cloudflare';
+    networkHint.textContent = caField.value
+      ? `Đã có địa chỉ ${provider} và CA HTTPS. Nếu đổi đường hầm, hãy cập nhật địa chỉ và CA trên ESP32.`
+      : tunnel.useDeviceCa
+      ? 'Để trống CA. Tải sketch.ino mới trong phần hướng dẫn Wokwi để ESP32 xác minh HTTPS bằng bộ chứng chỉ tích hợp.'
+      : `Đã có địa chỉ ${provider}. Chờ máy chủ lấy CA HTTPS hoặc nhập chứng chỉ gốc trong phần kết nối nâng cao.`;
+  }
   const networkHelp = () => {
+    clearConnectionIssue();
     const privateGateway = network.value === 'private';
     serverField.value = privateGateway ? 'http://host.wokwi.internal:3000' : (location.protocol === 'https:' ? location.origin : '');
     serverField.placeholder = privateGateway ? 'http://host.wokwi.internal:3000' : 'https://backend.example.com';
-    host.querySelector('#embedded-network-help')!.textContent = privateGateway
+    networkHint.textContent = privateGateway
       ? 'Cần gói Wokwi trả phí và ứng dụng Private IoT Gateway chạy trên máy này. Bật Private Gateway trong Wokwi; host.wokwi.internal trỏ tới máy này.'
       : 'Public Gateway không truy cập localhost hoặc mạng nội bộ. Nhập địa chỉ backend HTTPS công khai. Với HTTPS, điền CA chứng thực trong phần kết nối bên dưới.';
+    syncTunnel();
+  };
+  serverField.oninput = () => {
+    if (!tunnel || network.value !== 'public') return;
+    if (serverField.value === tunnel.server) syncTunnel();
+    else {
+      if (caField.value === tunnel.ca) caField.value = '';
+      networkHint.textContent = 'Nhập địa chỉ backend công khai và CA tương ứng nếu dùng HTTPS.';
+    }
   };
   network.onchange = networkHelp; networkHelp();
   guide.querySelector('#embedded-template-files')!.addEventListener('click', async event => {
@@ -94,16 +173,50 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
   });
   const help = document.createElement('details'); help.innerHTML = '<summary>Cách hoạt động của pha và nguồn dữ liệu</summary>';
   for (const text of [...outer.querySelectorAll(':scope > p')].slice(0, 2)) help.append(text);
-  outer.append(registration, help);
+  outer.append(help);
   host.querySelector('#embedded-credentials')!.insertAdjacentHTML('beforeend', '<button type="button" id="embedded-copy">Sao chép cấu hình</button><button type="button" id="embedded-done">Đã lưu · ẩn thông tin kết nối</button>');
   host.querySelector<HTMLButtonElement>('#embedded-copy')!.onclick = async () => {
     try { await navigator.clipboard.writeText(host.querySelector<HTMLTextAreaElement>('#embedded-json')!.value); report('Đã sao chép cấu hình. Giữ kín mã kết nối.'); }
     catch { host.querySelector<HTMLTextAreaElement>('#embedded-json')!.select(); report('Chọn Sao chép trong trình đơn của thiết bị.'); }
   };
-  host.querySelector<HTMLButtonElement>('#embedded-done')!.onclick = () => { host.querySelector<HTMLTextAreaElement>('#embedded-json')!.value = ''; host.querySelector<HTMLElement>('#embedded-credentials')!.hidden = true; registration.open = false; };
+  let credentialDeviceId: string | undefined;
+  function clearCredentials() {
+    credentialDeviceId = undefined;
+    host.querySelector<HTMLTextAreaElement>('#embedded-json')!.value = '';
+    host.querySelector<HTMLElement>('#embedded-credentials')!.hidden = true;
+    feedback.hidden = true;
+  }
+  host.querySelector<HTMLButtonElement>('#embedded-done')!.onclick = () => {
+    clearCredentials();
+    registration.open = false;
+  };
   let devices: Device[] = [],
     busy = false,
+    refreshPending = false,
     disposed = false;
+  let junctions: Intersection[] | undefined;
+  let devicesReady = false;
+  function refreshChoices() {
+    if (!junctions || !devicesReady) return;
+    const previous = intersection.value;
+    const choices = enrollmentChoices(junctions, devices);
+    const available = choices.filter(choice => !choice.taken);
+    intersection.replaceChildren(
+      new Option(available.length ? 'Chọn nút giao' : 'Không có nút giao trống', ''),
+      ...choices.map(choice => {
+        const option = new Option(choice.label, choice.id);
+        option.disabled = choice.taken;
+        return option;
+      }),
+    );
+    intersection.value = available.some(choice => choice.id === previous) ? previous : '';
+    availability.textContent = !choices.length
+      ? 'Chưa có nút giao. Chọn “Tạo nút giao và thiết bị mới” bên dưới.'
+      : !available.length
+        ? 'Tất cả nút giao đã có ESP32. Mở “Điều khiển & quản lý thiết bị” để tạo lại mã kết nối hoặc xóa thiết bị cũ.'
+        : 'Mỗi nút giao chỉ đăng ký được một ESP32. Các nút giao đã có thiết bị được đánh dấu trong danh sách.';
+    enrollButton.disabled = !available.length || enroll.dataset.submitting === 'true';
+  }
   let page = 0;
   const matches = (d: Device) =>
     `${d.name} ${d.intersection_name} ${d.id}`
@@ -125,16 +238,16 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
     host.querySelector("#embedded-message")!.textContent = message;
   };
   const credentials = (data: any) => {
-    if (data.controllerMode === 'simulation_mirror') sessionStorage.setItem('smart-traffic.wokwi-device', data.deviceId);
+    credentialDeviceId = data.deviceId;
+    if (data.controllerMode === 'simulation_mirror') {
+      try { sessionStorage.setItem('smart-traffic.wokwi-device', data.deviceId); } catch { /* Serial credentials must still be displayed. */ }
+    }
     const server = host
       .querySelector<HTMLInputElement>("#embedded-server")!
       .value.trim();
-    const ca = host
-      .querySelector<HTMLTextAreaElement>("#embedded-ca")!
-      .value.trim();
+    const ca = caField.value.trim();
     registration.open = true;
     host.querySelector<HTMLElement>("#embedded-credentials")!.hidden = false;
-    host.querySelector<HTMLElement>("#embedded-credentials")!.scrollIntoView({ block: "nearest" });
     host.querySelector<HTMLTextAreaElement>("#embedded-json")!.value =
       JSON.stringify({
         server,
@@ -143,8 +256,9 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
         mode: data.controllerMode || "queue",
         ssid: "Wokwi-GUEST",
         password: "",
-        ...(ca ? { ca } : {}),
+        ...(server.startsWith('https://') && ca ? { ca } : {}),
       });
+    host.querySelector<HTMLElement>("#embedded-credentials")!.scrollIntoView({ block: "center" });
     report("Đã tạo thông tin kết nối. Sao chép và lưu ở nơi riêng tư, sau đó ẩn thông tin.");
   };
   function updateTelemetry() {
@@ -201,16 +315,26 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
         select.value = device.nextRedAxis;
     }
   }
-  async function load(redraw = false) {
-    if (busy) return;
+  async function load(redraw = false): Promise<void> {
+    if (busy) {
+      // A poll started before registration may still return the old device list.
+      if (redraw) refreshPending = true;
+      return;
+    }
     busy = true;
     try {
       const result = await api("/api/embedded/devices");
       if (disposed || !host.isConnected) return;
+      if (result.tunnel && (result.tunnel.server !== tunnel?.server || result.tunnel.ca !== tunnel?.ca || result.tunnel.useDeviceCa !== tunnel?.useDeviceCa)) {
+        tunnel = result.tunnel;
+        syncTunnel();
+      }
       const changed =
-        devices.length !== result.devices.length ||
+        !devicesReady || devices.length !== result.devices.length ||
         devices.some((device, index) => device.id !== result.devices[index].id);
       devices = result.devices;
+      devicesReady = true;
+      if (changed) refreshChoices();
       const filtered = devices.filter(matches);
       page = Math.min(page, Math.max(0, Math.ceil(filtered.length / 10) - 1));
       host.querySelector("#embedded-count")!.textContent =
@@ -238,11 +362,13 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
             .querySelector(`[data-esp="${device.id}"] .device-controls`)!
             .insertAdjacentHTML(
               "beforeend",
-              `<button type="button" data-unlink="${device.id}" hidden>Gỡ liên kết mô phỏng</button><button type="button" data-enabled="${device.id}"></button><button type="button" data-cancel="${device.id}">Hủy các pha chưa gửi đến ESP32</button><button type="button" data-device-history="${device.id}">Lịch sử quản lý thiết bị</button><p class="muted">Hủy chỉ áp dụng cho lệnh chưa gửi. Pha đã gửi, timer đang chạy, vàng và đỏ toàn phần giữ nguyên.</p><ol data-device-events></ol>`,
+              `<button type="button" data-unlink="${device.id}" hidden>Gỡ liên kết mô phỏng</button><button type="button" data-enabled="${device.id}"></button><button type="button" data-cancel="${device.id}">Hủy các pha chưa gửi đến ESP32</button><button type="button" data-device-history="${device.id}">Lịch sử quản lý thiết bị</button><p class="muted">Hủy chỉ áp dụng cho lệnh chưa gửi. Pha đã gửi, timer đang chạy, vàng và đỏ toàn phần giữ nguyên.</p><ol data-device-events></ol>
+              <button type="button" class="danger" data-delete-device="${device.id}">Xóa thiết bị</button>`,
             );
       updateTelemetry();
     } catch (error) {
       if (!disposed && host.isConnected) {
+        if (!devicesReady) availability.textContent = 'Không tải được danh sách ESP32. ' + (error as Error).message;
         report((error as Error).message);
         host.querySelectorAll("[data-telemetry]").forEach((node) => {
           node.textContent = "Không có dữ liệu mới · mất kết nối máy chủ.";
@@ -250,6 +376,10 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
       }
     } finally {
       busy = false;
+      if (refreshPending && !disposed) {
+        refreshPending = false;
+        await load(true);
+      }
     }
   }
   host.addEventListener("submit", async (event) => {
@@ -257,16 +387,16 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
     event.stopPropagation();
     const form = event.target as HTMLFormElement,
       button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    if (form.dataset.submitting === 'true') return;
+    const registering = form.id === 'embedded-system' || form === enroll;
     button.disabled = true;
     const data = new FormData(form);
     form.dataset.submitting = "true";
     try {
-      if (['embedded-system', 'embedded-enroll'].includes(form.id)) {
-        let server: URL;
-        try { server = new URL(serverField.value); } catch { throw new Error('Nhập địa chỉ backend có thể truy cập từ Wokwi trước khi đăng ký.'); }
-        if (!['http:', 'https:'].includes(server.protocol) || server.username || server.password || server.pathname !== '/' || server.search || server.hash) throw new Error('Địa chỉ backend phải là địa chỉ gốc HTTP/HTTPS.');
-        if (network.value === 'public' && (server.hostname === 'localhost' || server.hostname === 'host.wokwi.internal' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(server.hostname))) throw new Error('Public Gateway không truy cập được mạng nội bộ. Chọn Private Gateway hoặc nhập backend công khai.');
-        if (server.protocol === 'https:' && !host.querySelector<HTMLTextAreaElement>('#embedded-ca')!.value.trim()) throw new Error('Điền CA HTTPS trong phần kết nối trước khi tạo cấu hình Serial.');
+      if (registering) {
+        if (!validateConnection(form)) return;
+        if (!String(data.get('name') ?? '').trim()) throw new Error('Nhập tên hợp lệ, không chỉ gồm khoảng trắng.');
+        registrationFeedback(form, 'Đang đăng ký ESP32…');
       }
       if (form.id === "embedded-system") {
         credentials(
@@ -276,9 +406,6 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
             controllerMode: data.get("controllerMode"),
           }),
         );
-        form.reset();
-        await load(true);
-        await intersections();
       } else if (form.id === "embedded-enroll") {
         credentials(
           await api("/api/embedded/devices", {
@@ -286,7 +413,6 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
             name: data.get("name"),
           }),
         );
-        await load(true);
       } else {
         await api(`/api/embedded/devices/${form.dataset.enqueue}/queue`, {
           redAxis: data.get("redAxis"),
@@ -299,19 +425,67 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
         );
         await load();
       }
+      if (registering) {
+        registrationFeedback(form, 'Đã đăng ký ESP32. Sao chép cấu hình Serial bên dưới trước khi rời trang.');
+        form.reset();
+        await load(true);
+        if (form.id === 'embedded-system') await intersections();
+      }
     } catch (error) {
-      report((error as Error).message);
+      if (registering) {
+        registrationFeedback(form, (error as Error).message, true);
+        if ((error as { status?: number }).status === 409) await Promise.all([load(true), intersections()]);
+      } else report((error as Error).message);
     } finally {
       delete form.dataset.submitting;
       if (!disposed && form.dataset.enqueue) updateTelemetry();
+      else if (form === enroll) refreshChoices();
       else button.disabled = false;
     }
   });
+  async function deleteDevice(device: Device, button: HTMLButtonElement) {
+    const confirmed = await confirmAction(
+      `Xóa thiết bị “${device.name}”?`,
+      `Nút giao “${device.intersection_name}” và chu kỳ đèn sẽ được giữ lại. Mã kết nối sẽ hết hiệu lực. Hàng đợi, lịch sử thiết bị và liên kết mô phỏng sẽ bị xóa vĩnh viễn. Lệnh đã nhận trên ESP32 vẫn có thể chạy.`,
+      'Xóa thiết bị',
+    );
+    if (!confirmed || disposed) return;
+    button.disabled = true;
+    const status = host.querySelector<HTMLElement>('#embedded-message')!;
+    try {
+      await api(`/api/embedded/devices/${device.id}/delete`, { deviceId: device.id });
+      editedDirections.delete(device.id);
+      if (credentialDeviceId === device.id) clearCredentials();
+      try {
+        const key = 'smart-traffic.wokwi-device';
+        if (sessionStorage.getItem(key) === device.id) sessionStorage.removeItem(key);
+      } catch { /* Storage is optional. */ }
+      if (disposed) return;
+      report(`Đã xóa thiết bị “${device.name}”. Bạn có thể đăng ký ESP32 mới cho nút giao “${device.intersection_name}”.`);
+      await Promise.all([load(true), intersections()]);
+    } catch (error) {
+      if (disposed) return;
+      report((error as Error).message);
+      if ((error as { status?: number }).status === 404) await load(true);
+    } finally {
+      button.disabled = false;
+      if (!disposed) {
+        status.tabIndex = -1;
+        status.focus();
+      }
+    }
+  }
   host.addEventListener("click", async (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
-      "[data-rotate],[data-enabled],[data-cancel],[data-device-history],[data-unlink]",
+      "[data-rotate],[data-enabled],[data-cancel],[data-device-history],[data-unlink],[data-delete-device]",
     );
     if (!button) return;
+    if (button.dataset.deleteDevice) {
+      const device = devices.find(d => d.id === button.dataset.deleteDevice);
+      if (device) await deleteDevice(device, button);
+      return;
+    }
+    if (button.dataset.rotate && !validateConnection()) return;
     if (button.dataset.rotate && !await confirmAction('Tạo lại mã kết nối?', 'Mã hiện tại sẽ hết hiệu lực. Bạn cần cập nhật cấu hình trên ESP32 bằng mã mới được hiển thị một lần.', 'Tạo lại mã')) return;
     if (button.dataset.unlink && !await confirmAction('Gỡ liên kết mô phỏng?', 'Thiết bị sẽ không còn nhận pha từ lần chạy này và trở về trạng thái giữ đỏ khi không có nguồn dữ liệu.', 'Gỡ liên kết')) return;
     if (disposed) return;
@@ -376,19 +550,15 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
     try {
       const result = await api("/api/traffic/intersections");
       if (disposed || !host.isConnected) return;
-      const select = host.querySelector<HTMLSelectElement>(
-          "#embedded-intersection",
-        )!,
-        previous = select.value;
-      select.replaceChildren(
-        new Option("Chọn nút giao", ""),
-        ...result.intersections.map((row: any) => new Option(row.name, row.id)),
-      );
-      select.value = previous;
+      junctions = result.intersections;
+      refreshChoices();
     } catch (error) {
+      availability.textContent = 'Không tải được các nút giao. Nhấn “Tải lại thiết bị” để thử lại. ' + (error as Error).message;
       report((error as Error).message);
     }
   }
+  const enrollStep = enroll.closest('details')!;
+  enrollStep.addEventListener('toggle', () => { if (enrollStep.open) void intersections(); });
   host.querySelector("#embedded-search")!.addEventListener("input", () => {
     page = 0;
     void load(true);
