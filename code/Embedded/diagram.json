@@ -3,7 +3,7 @@
   "author": "Smart Traffic",
   "editor": "wokwi",
   "parts": [
-    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 20, "left": 420, "attrs": {} },
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 20, "left": 420, "attrs": { "cpuFrequency": "32" } },
     { "type": "wokwi-led", "id": "g1r", "top": 20, "left": 20, "attrs": { "color": "red", "label": "Group 1 red" } },
     { "type": "wokwi-led", "id": "g1y", "top": 90, "left": 20, "attrs": { "color": "yellow", "label": "Group 1 yellow" } },
     { "type": "wokwi-led", "id": "g1g", "top": 160, "left": 20, "attrs": { "color": "green", "label": "Group 1 green" } },

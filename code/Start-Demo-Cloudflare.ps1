@@ -1,9 +1,19 @@
-param([switch]$Check)
+param(
+    [switch]$Check,
+    [ValidatePattern('^https://[a-z0-9-]+\.trycloudflare\.com/?$')]
+    [string]$TestUrl
+)
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
     if (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) {
         throw 'Install Node.js 24 LTS or newer.'
+    }
+    if ($TestUrl) {
+        if ($Check) { throw 'Use -Check for offline checks or -TestUrl for a running demo.' }
+        & node 'scripts/test-esp32-tunnel.mjs' $TestUrl
+        # The checker already printed the failing step and suggested action.
+        exit $LASTEXITCODE
     }
     if (-not (Get-Command cloudflared -CommandType Application -ErrorAction SilentlyContinue)) {
         throw 'Install cloudflared and reopen PowerShell: winget install --id Cloudflare.cloudflared'

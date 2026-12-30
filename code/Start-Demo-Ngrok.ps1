@@ -1,11 +1,19 @@
 param(
     [switch]$Check,
+    [switch]$AgentOnly,
     [ValidatePattern('^https://[a-z0-9-]+\.ngrok-free\.(dev|app)/?$')]
     [string]$Url = 'https://semiconical-unscarcely-corrie.ngrok-free.dev'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    if ($AgentOnly) {
+        if ($Check) { throw 'Run -Check and -AgentOnly separately.' }
+        Write-Host 'Starting only ngrok. Run Start-Demo-Ngrok.ps1 in a second PowerShell window.'
+        & ngrok http 3000 --url $Url --inspect=false
+        if ($LASTEXITCODE) { throw "ngrok exited with code $LASTEXITCODE. Check the agent message above." }
+        return
+    }
     if (-not (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) {
         throw 'Install Node.js 24 LTS or newer.'
     }

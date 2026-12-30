@@ -1,9 +1,11 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_http_client.h>
+#include <esp_freertos_hooks.h>
 #include <sdkconfig.h>
 #if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE && !CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_NONE
 #include <esp_crt_bundle.h>
+#include <mbedtls/ssl.h>
 #define TRAFFIC_BUILTIN_CA 1
 #else
 #define TRAFFIC_BUILTIN_CA 0
@@ -27,6 +29,7 @@ enum class ControllerMode {
 };
 
 StrictController queueController;
+QueueFallback fallback;
 MirrorController mirrorController;
 portMUX_TYPE controllerMux = portMUX_INITIALIZER_UNLOCKED;
 TM1637Display direction1Display(4, 5);
@@ -44,6 +47,46 @@ esp_http_client_handle_t http = nullptr;
 String reply;
 bool serverConnected = false;
 uint64_t retryAfter = 0;
+constexpr int REPORT_TIMEOUT_MS = 10000;
+constexpr int WOKWI_HTTPS_CONNECT_MS = 30000;
+uint64_t requestStarted = 0;
+bool requestConnected = false;
+
+#if TRAFFIC_BUILTIN_CA && defined(MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED) && defined(MBEDTLS_GCM_C)
+// Some tunnel edges offer both ECDSA and RSA certificates. After a failed
+// handshake, try RSA signature verification once per Wi-Fi association.
+// Both options use ephemeral ECDH and the normal hostname and CA checks.
+bool tryRsaCertificate = false;
+bool triedRsaCertificate = false;
+
+esp_err_t attachBundleForRsa(void* conf) {
+    const esp_err_t result = esp_crt_bundle_attach(conf);
+    if (result != ESP_OK) return result;
+    static const int suites[] = {
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        0
+    };
+    mbedtls_ssl_conf_ciphersuites(static_cast<mbedtls_ssl_config*>(conf), suites);
+    return ESP_OK;
+}
+#define TRAFFIC_WOKWI_RSA 1
+#else
+#define TRAFFIC_WOKWI_RSA 0
+#endif
+
+#if INCLUDE_eTaskGetState && !configIDLE_SHOULD_YIELD
+TaskHandle_t networkTask = nullptr;
+
+// On CPU 0, let IDLE0 run normally, then give the rest of its slice to
+// the equal-priority network worker only when that worker is runnable.
+// Never wait, allocate, log or perform I/O in the idle hook.
+bool yieldToWokwiNetwork() {
+    if (eTaskGetState(networkTask) != eReady) return true;
+    taskYIELD();
+    return false;
+}
+#endif
 
 uint64_t nowMs() {
     return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL;
@@ -70,49 +113,31 @@ void applyLamps(const uint8_t phases[2]) {
     }
 }
 
-void applyQueueLamps() {
-    uint8_t phases[2] = {0, 0};
-    if (queueController.phase == Phase::Green) {
-        phases[queueController.active.redNorthSouth ? 1 : 0] = 2;
-    } else if (queueController.phase == Phase::Yellow) {
-        phases[queueController.active.redNorthSouth ? 1 : 0] = 1;
-    } else if (queueController.phase == Phase::Clearance) {
-        // Both directions red during the clearance interval.
-    }
-    applyLamps(phases);
-}
-
-void applyMirrorLamps() {
-    uint8_t phases[2] = {
-        mirrorController.phases[0],
-        mirrorController.phases[1]
-    };
-    applyLamps(phases);
-}
-
 void updateCountdownDisplays(uint32_t now) {
     uint32_t northSouthSeconds = 0;
     uint32_t eastWestSeconds = 0;
 
     portENTER_CRITICAL(&controllerMux);
     if (controllerMode == ControllerMode::Queue) {
+        const auto& timer = fallback.output(queueController);
         northSouthSeconds =
-            (queueController.remainingForDirection(true, now) + 999U) / 1000U;
+            (timer.remainingForDirection(true, now) + 999U) / 1000U;
         eastWestSeconds =
-            (queueController.remainingForDirection(false, now) + 999U) / 1000U;
+            (timer.remainingForDirection(false, now) + 999U) / 1000U;
     }
     portEXIT_CRITICAL(&controllerMux);
 
-    direction1Display.setBrightness(0x0f);
-    direction2Display.setBrightness(0x0f);
-    direction1Display.showNumberDec(
-        northSouthSeconds > 9999U ? 9999U : northSouthSeconds,
-        false
-    );
-    direction2Display.showNumberDec(
-        eastWestSeconds > 9999U ? 9999U : eastWestSeconds,
-        false
-    );
+    // setup() already drew zeros. Avoid repeated GPIO transfers while the
+    // simulated CPU is handling TLS or the displayed values have not changed.
+    static uint32_t previousNorth = 0, previousEast = 0;
+    if (northSouthSeconds != previousNorth) {
+        direction1Display.showNumberDec(northSouthSeconds > 9999U ? 9999U : northSouthSeconds, false);
+        previousNorth = northSouthSeconds;
+    }
+    if (eastWestSeconds != previousEast) {
+        direction2Display.showNumberDec(eastWestSeconds > 9999U ? 9999U : eastWestSeconds, false);
+        previousEast = eastWestSeconds;
+    }
 }
 
 void configure(const String& line) {
@@ -136,7 +161,22 @@ void configure(const String& line) {
     String url = doc["server"] | "";
     String id = doc["deviceId"] | "";
     String key = doc["token"] | "";
+    if (!doc["ca"].isNull() && !doc["ca"].is<const char*>()) {
+        Serial.println("The ca field must be a PEM string. Omit ca to use the ESP32 CA bundle.");
+        return;
+    }
     String root = doc["ca"] | "";
+    // Serial JSON can contain a PEM copied from a second JSON string.
+    // Normalize escaped line breaks before checking its boundaries and size.
+    root.replace("\\r\\n", "\n");
+    root.replace("\\n", "\n");
+    root.replace("\r\n", "\n");
+    root.trim();
+    if (root.startsWith("\xEF\xBB\xBF")) root.remove(0, 3);
+    if (root.length() >= 2 && root.startsWith("\"") && root.endsWith("\"")) {
+        root.remove(root.length() - 1);
+        root.remove(0, 1);
+    }
     root.trim();
     String mode = doc["mode"] | "queue";
     if (
@@ -154,12 +194,17 @@ void configure(const String& line) {
     while (url.endsWith("/")) url.remove(url.length() - 1);
     if (url.startsWith("https://")) {
         if (root.isEmpty() && !TRAFFIC_BUILTIN_CA) {
-            Serial.println("This ESP32 build needs the HTTPS root PEM in ca.");
+            Serial.println("No built-in CA bundle. Choose CA PEM on the ESP32 page and copy the JSON again.");
+            return;
+        }
+        if (root.length() >= 4000) {
+            Serial.println("HTTPS ca is too long. Supply one root PEM under 4000 bytes.");
             return;
         }
         if (!root.isEmpty() && (!root.startsWith("-----BEGIN CERTIFICATE-----") ||
-            !root.endsWith("-----END CERTIFICATE-----") || root.length() >= 4000)) {
-            Serial.println("Invalid HTTPS ca. Supply a root PEM or use the built-in trust store.");
+            !root.endsWith("-----END CERTIFICATE-----"))) {
+            Serial.println("HTTPS ca has missing or damaged PEM markers. Copy the complete JSON from the ESP32 page.");
+            if (TRAFFIC_BUILTIN_CA) Serial.println("Choose short JSON without ca to use the ESP32 CA bundle.");
             return;
         }
     }
@@ -189,6 +234,21 @@ void configure(const String& line) {
         return;
     }
 
+    // A user may paste a replacement URL while the default cycle is running.
+    // Leave the lamp loop in charge until it reaches the end of clearance.
+    if (controllerMode == ControllerMode::Queue) {
+        portENTER_CRITICAL(&controllerMux);
+        fallback.inhibit();
+        bool finishing = fallback.active();
+        portEXIT_CRITICAL(&controllerMux);
+        if (finishing) Serial.println("Configuration saved. Waiting for the local cycle to finish.");
+        while (finishing) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            portENTER_CRITICAL(&controllerMux);
+            finishing = fallback.active();
+            portEXIT_CRITICAL(&controllerMux);
+        }
+    }
     Serial.println("Connection saved. Restarting with both directions red.");
     delay(50);
     ESP.restart();
@@ -202,6 +262,15 @@ void handleNetworkFault() {
 }
 
 esp_err_t receiveHttp(esp_http_client_event_t* event) {
+    if (event->event_id == HTTP_EVENT_ON_CONNECTED) {
+        requestConnected = true;
+        if (backend.startsWith("https://")) {
+            Serial.printf("HTTPS handshake complete after %lu ms. Sending device report.\n",
+                static_cast<unsigned long>(nowMs() - requestStarted));
+        }
+    } else if (event->event_id == HTTP_EVENT_HEADER_SENT) {
+        requestConnected = true;
+    }
     if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0 &&
         esp_http_client_get_status_code(event->client) == 200 &&
         reply.length() + event->data_len <= 2048) {
@@ -224,13 +293,23 @@ bool postJson(const String& path, const String& payload, String& responseBody) {
         esp_http_client_config_t config = {};
         config.url = url.c_str();
         config.method = HTTP_METHOD_POST;
-        config.timeout_ms = 10000;
+        config.timeout_ms = REPORT_TIMEOUT_MS;
         config.disable_auto_redirect = true;
         config.event_handler = receiveHttp;
         if (backend.startsWith("https://")) {
+            // Wokwi can take several simulated seconds to verify the certificate chain.
+            if (ssid == "Wokwi-GUEST") config.timeout_ms = WOKWI_HTTPS_CONNECT_MS;
             if (!ca.isEmpty()) config.cert_pem = ca.c_str();
 #if TRAFFIC_BUILTIN_CA
-            else config.crt_bundle_attach = esp_crt_bundle_attach;
+            else {
+                config.crt_bundle_attach = esp_crt_bundle_attach;
+#if TRAFFIC_WOKWI_RSA
+                if (tryRsaCertificate) {
+                    Serial.println("Wokwi HTTPS: trying ECDHE-RSA with the ESP32 CA bundle.");
+                    config.crt_bundle_attach = attachBundleForRsa;
+                }
+#endif
+            }
 #else
             else {
                 Serial.println("HTTPS needs a CA PEM on this ESP32 build.");
@@ -247,15 +326,39 @@ bool postJson(const String& path, const String& payload, String& responseBody) {
         }
         esp_http_client_set_header(http, "Content-Type", "application/json");
         esp_http_client_set_header(http, "Authorization", ("Bearer " + token).c_str());
+        if (backend.startsWith("https://")) {
+            const char* provider = backend.endsWith(".trycloudflare.com") ? "Cloudflare" :
+                backend.endsWith(".ngrok-free.dev") || backend.endsWith(".ngrok-free.app") ? "ngrok" : "custom host";
+            Serial.printf("Connecting to HTTPS server (%s)...\n", provider);
+        }
     }
     reply = "";
+    requestConnected = false;
+    requestStarted = nowMs();
     esp_http_client_set_post_field(http, payload.c_str(), payload.length());
     esp_err_t err = esp_http_client_perform(http);
     const int status = esp_http_client_get_status_code(http);
     if (err != ESP_OK || status != 200) {
         if (err != ESP_OK) {
-            Serial.printf("Connection failed: %s. Check DNS, tunnel URL and HTTPS CA.\n", esp_err_to_name(err));
+            Serial.printf("%s after %lu ms (%s). Retrying in 5 s.\n", esp_err_to_name(err),
+                static_cast<unsigned long>(nowMs() - requestStarted),
+                requestConnected ? "report exchange" : "connection setup");
+#if TRAFFIC_WOKWI_RSA
+            if (err == ESP_ERR_HTTP_CONNECT && !requestConnected &&
+                ssid == "Wokwi-GUEST" && ca.isEmpty() &&
+                backend.startsWith("https://") && backend.endsWith(".trycloudflare.com")) {
+                if (!triedRsaCertificate) {
+                    triedRsaCertificate = tryRsaCertificate = true;
+                } else if (tryRsaCertificate) {
+                    tryRsaCertificate = false;
+                    Serial.println("Alternate handshake failed. Returning to default TLS. Local option: Start-Wokwi-Local.ps1 in VS Code.");
+                }
+            }
+#endif
         } else if (status == 401 || status == 403) {
+            portENTER_CRITICAL(&controllerMux);
+            fallback.inhibit();
+            portEXIT_CRITICAL(&controllerMux);
             Serial.printf("HTTP %d: check device ID, token, mode and enabled status.\n", status);
         } else {
             Serial.printf("HTTP %d: check the current tunnel URL and backend.\n", status);
@@ -264,6 +367,7 @@ bool postJson(const String& path, const String& payload, String& responseBody) {
         retryAfter = nowMs() + 5000;
         return false;
     }
+    if (!serverConnected) esp_http_client_set_timeout_ms(http, REPORT_TIMEOUT_MS);
     responseBody = reply;
     return true;
 }
@@ -289,12 +393,23 @@ void pollQueue(uint64_t now, uint64_t& lastPoll) {
     report["deviceId"] = deviceId;
     report["bootId"] = bootId;
     portENTER_CRITICAL(&controllerMux);
+    const auto reportTime = static_cast<uint32_t>(nowMs());
     report["phase"] = phaseName(queueController.phase);
     report["completedId"] = queueController.completedId;
-    report["remainingMs"] = queueController.remaining(static_cast<uint32_t>(now));
+    report["remainingMs"] = queueController.remaining(reportTime);
     if (queueController.active.id) report["activeId"] = queueController.active.id;
     else report["activeId"] = nullptr;
+    const bool local = fallback.active();
+    const auto& timer = fallback.output(queueController);
+    const Phase localPhase = timer.phase;
+    const bool localRedNS = timer.active.redNorthSouth;
+    const uint32_t localRemaining = timer.remaining(reportTime);
     portEXIT_CRITICAL(&controllerMux);
+    if (local) {
+        report["fallback"]["phase"] = phaseName(localPhase);
+        report["fallback"]["redAxis"] = localRedNS ? "north_south" : "east_west";
+        report["fallback"]["remainingMs"] = localRemaining;
+    }
 
     String payload, responseBody;
     serializeJson(report, payload);
@@ -304,26 +419,41 @@ void pollQueue(uint64_t now, uint64_t& lastPoll) {
     }
 
     StaticJsonDocument<1024> response;
-    if (!acceptResponse(!deserializeJson(response, responseBody) && response["protocol"] == 1)) return;
+    if (!acceptResponse(!deserializeJson(response, responseBody) && response["protocol"] == 1 &&
+                        response.containsKey("next") &&
+                        (response["next"].isNull() || response["next"].is<JsonObject>()))) return;
 
-    JsonVariant next = response["next"];
+    JsonVariantConst next = response["next"];
+    const bool empty = next.isNull();
+    const char* axis = next["redAxis"] | "";
+    const bool redNS = strcmp(axis, "north_south") == 0;
+    const Command command(next["id"] | 0, redNS, next["redSeconds"] | 0,
+                          next["yellowSeconds"] | 0, next["clearanceSeconds"] | 0);
+    const uint64_t acceptedAt = nowMs();
     portENTER_CRITICAL(&controllerMux);
-    if (next.isNull()) {
+    fallback.accepted(acceptedAt, empty);
+    const auto previousPending = queueController.pending.id;
+    if (empty) {
         queueController.cancelPending();
-    } else if (next.is<JsonObject>()) {
-        JsonObject commandData = next.as<JsonObject>();
-        String axis = commandData["redAxis"] | "";
-        if (axis == "north_south" || axis == "east_west") {
-            queueController.offer(Command(
-                commandData["id"] | 0,
-                axis == "north_south",
-                commandData["redSeconds"] | 0,
-                commandData["yellowSeconds"] | 0,
-                commandData["clearanceSeconds"] | 0
-            ));
-        }
+    } else if (redNS || strcmp(axis, "east_west") == 0) {
+        queueController.offer(command);
     }
+    const auto pending = queueController.pending.id;
+    const auto active = queueController.active.id;
     portEXIT_CRITICAL(&controllerMux);
+
+    // Log successful polling periodically even when there is no lamp change.
+    static uint64_t lastStatus = 0;
+    if (pending && pending != previousPending) {
+        Serial.printf("Queue: command #%lu received. Waiting for clearance.\n",
+            static_cast<unsigned long>(pending));
+    }
+    if (!lastStatus || acceptedAt - lastStatus >= 15000) {
+        lastStatus = acceptedAt;
+        if (!active && empty) Serial.println("Queue online. No commands. Default timer running.");
+        else Serial.printf("Queue online. Active #%lu, pending #%lu.\n",
+            static_cast<unsigned long>(active), static_cast<unsigned long>(pending));
+    }
 }
 
 void pollMirror(uint64_t now, uint64_t& lastPoll) {
@@ -380,6 +510,13 @@ void communication(void*) {
     uint64_t lastWifiAttempt = nowMs();
     bool wifiUp = false;
     if (!backend.isEmpty()) {
+#if INCLUDE_eTaskGetState && !configIDLE_SHOULD_YIELD
+        if (ssid == "Wokwi-GUEST" && backend.startsWith("https://")) {
+            networkTask = xTaskGetCurrentTaskHandle();
+            if (esp_register_freertos_idle_hook_for_cpu(yieldToWokwiNetwork, 0) != ESP_OK)
+                Serial.println("Using default CPU time slicing.");
+        }
+#endif
         Serial.println("Connecting to Wi-Fi...");
         // Wokwi-GUEST is on channel 6. Other networks still use normal scanning.
         WiFi.begin(ssid.c_str(), password.c_str(), ssid == "Wokwi-GUEST" ? 6 : 0);
@@ -425,6 +562,9 @@ void communication(void*) {
         if (!wifiUp) {
             wifiUp = true;
             retryAfter = 0;
+#if TRAFFIC_WOKWI_RSA
+            triedRsaCertificate = tryRsaCertificate = false;
+#endif
             Serial.printf("Wi-Fi connected. IP: %s\n", WiFi.localIP().toString().c_str());
             if (backend.startsWith("https://"))
                 Serial.println(ca.isEmpty() ? "HTTPS: ESP32 CA bundle." : "HTTPS: configured CA.");
@@ -476,6 +616,7 @@ void setup() {
         ? ControllerMode::Mirror
         : ControllerMode::Queue;
     prefs.end();
+    fallback.begin(nowMs(), controllerMode == ControllerMode::Queue && !backend.isEmpty());
 
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
@@ -484,39 +625,61 @@ void setup() {
     if (backend.isEmpty()) Serial.println("Paste one-line connection JSON into Serial Monitor.");
     else Serial.printf("Saved ESP32 configuration loaded. Mode=%s\n",
         controllerMode == ControllerMode::Queue ? "queue" : "simulation_mirror");
-    xTaskCreatePinnedToCore(communication, "network", 16384, nullptr, 1, nullptr, 0);
+    // TLS can occupy CPU 0 longer than the watchdog interval before perform()
+    // returns. Share time slices with IDLE0 even during that synchronous call.
+    if (xTaskCreatePinnedToCore(communication, "network", 16384, nullptr,
+                                tskIDLE_PRIORITY, nullptr, 0) != pdPASS) {
+        Serial.println("Cannot start network task. Check available memory.");
+    }
 }
 
 void loop() {
     static uint8_t previous[2] = {255, 255};
     static uint32_t previousId = 0;
-    uint32_t now = static_cast<uint32_t>(nowMs());
+    static bool wasLocal = false;
+    const uint64_t clockMs = nowMs();
+    const uint32_t now = static_cast<uint32_t>(clockMs);
+    bool local = false;
     uint8_t phases[2] = {0, 0};
     uint32_t activeId = 0;
     static uint32_t lastCountdownUpdate = 0;
 
     portENTER_CRITICAL(&controllerMux);
     if (controllerMode == ControllerMode::Queue) {
-        queueController.tick(now);
-        if (queueController.phase == Phase::Green)
-            phases[queueController.active.redNorthSouth ? 1 : 0] = 2;
-        else if (queueController.phase == Phase::Yellow)
-            phases[queueController.active.redNorthSouth ? 1 : 0] = 1;
+        fallback.tick(queueController, clockMs);
+        local = fallback.active();
+        const auto& timer = fallback.output(queueController);
+        if (timer.phase == Phase::Green)
+            phases[timer.active.redNorthSouth ? 1 : 0] = 2;
+        else if (timer.phase == Phase::Yellow)
+            phases[timer.active.redNorthSouth ? 1 : 0] = 1;
         activeId = queueController.active.id;
     } else {
-        mirrorController.tick(now);
+        mirrorController.tick(clockMs);
         phases[0] = mirrorController.phases[0];
         phases[1] = mirrorController.phases[1];
     }
     portEXIT_CRITICAL(&controllerMux);
 
+    if (local != wasLocal) {
+        Serial.println(local ? "Default timer active. Alternating local phases." :
+                               "Default cycle complete. Both directions cleared.");
+        wasLocal = local;
+    }
     bool changed = memcmp(previous, phases, sizeof(phases)) != 0 ||
         (controllerMode == ControllerMode::Queue && previousId != activeId);
     if (changed) {
         applyLamps(phases);
         memcpy(previous, phases, sizeof(phases));
         previousId = activeId;
-        Serial.printf("Mode=%s phase snapshot updated\n",
+        if (local) Serial.printf("Default timer: NS=%s EW=%s\n",
+            phases[0] == 2 ? "green" : phases[0] == 1 ? "yellow" : "red",
+            phases[1] == 2 ? "green" : phases[1] == 1 ? "yellow" : "red");
+        else if (activeId) Serial.printf("Queue: command #%lu, phase=%s\n",
+            static_cast<unsigned long>(activeId),
+            phases[0] == 2 || phases[1] == 2 ? "green" :
+            phases[0] == 1 || phases[1] == 1 ? "yellow" : "all-red");
+        else Serial.printf("Mode=%s phase snapshot updated\n",
             controllerMode == ControllerMode::Queue ? "queue" : "mirror");
     }
     if (now - lastCountdownUpdate >= 100U) {

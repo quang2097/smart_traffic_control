@@ -1,5 +1,5 @@
 import { Capacitor, CapacitorHttp, CapacitorCookies, registerPlugin } from '@capacitor/core';
-import { requestTimeout } from './request-policy';
+import { browserApiHeaders, requestTimeout } from './request-policy';
 const TrafficCamera = registerPlugin<{ setBackend(options: { base: string }): Promise<void>; stopMedia(): Promise<void>; saveDemoFile(options: { name: string; data: string }): Promise<{ saved: boolean; name?: string; uri?: string }> }>('TrafficCamera');
 
 type Result = { status: number; data: any };
@@ -75,7 +75,7 @@ async function rawRequest(path: string, body?: unknown): Promise<Result> {
   }
   const response = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST', credentials: 'include',
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? browserApiHeaders() : { 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(requestTimeout(path)),
   });

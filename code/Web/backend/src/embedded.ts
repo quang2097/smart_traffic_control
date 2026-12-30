@@ -31,6 +31,19 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
       res.status(401).json({ message: "Invalid device credential." });
       return;
     }
+    // The default timer also runs online between commands. A local cycle
+    // never acknowledges a command on the server.
+    const local = body.fallback;
+    if (local !== undefined && (
+      !local || body.phase !== "waiting" || body.activeId !== null || body.remainingMs !== 0 ||
+      !["green", "yellow", "clearance"].includes(local.phase) ||
+      !["north_south", "east_west"].includes(local.redAxis) ||
+      !Number.isInteger(local.remainingMs) || local.remainingMs < 0 ||
+      local.remainingMs > (local.phase === "green" ? 180000 : local.phase === "yellow" ? 3000 : 2000)
+    )) {
+      res.status(400).json({ message: "Invalid local timer report." });
+      return;
+    }
     if (
       typeof body.bootId !== "string" ||
       !/^[a-f0-9]{32}$/.test(body.bootId) ||
@@ -145,6 +158,9 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
             activeId: body.activeId,
             completedId: body.completedId,
             remainingMs: body.remainingMs,
+            ...(local && { fallback: {
+              phase: local.phase, redAxis: local.redAxis, remainingMs: local.remainingMs,
+            } }),
           }),
         ],
       );

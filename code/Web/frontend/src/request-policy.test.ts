@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestTimeout } from './request-policy.ts';
+import { browserApiHeaders, requestTimeout } from './request-policy.ts';
+
+test('only ngrok free domains receive the browser API header', () => {
+  for (const host of ['test.ngrok-free.dev', 'test.ngrok-free.app']) {
+    assert.equal(browserApiHeaders(host)['ngrok-skip-browser-warning'], '1');
+  }
+  for (const host of ['localhost', 'test.trycloudflare.com', 'test.ngrok-free.dev.example.org']) {
+    assert.deepEqual(browserApiHeaders(host), {});
+  }
+});
 
 test('AI loading includes cold start plus inference runtime, while account calls stay bounded', () => {
   for (const path of ['/api/demo/model', '/api/demo/model-server']) {

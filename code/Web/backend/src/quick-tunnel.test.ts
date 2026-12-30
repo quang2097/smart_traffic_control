@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { once } from 'node:events';
-import { request } from 'node:http';
+import { EventEmitter, once } from 'node:events';
+import { request, type IncomingMessage } from 'node:http';
+import type { request as httpsRequest, RequestOptions } from 'node:https';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { rootCertificates, type DetailedPeerCertificate } from 'node:tls';
-import { activeTunnel, prepareCertificate, quickTunnelUrl, rootPem, startQuickTunnel } from './quick-tunnel.js';
+import { activeTunnel, checkLocalTunnel, prepareCertificate, probeTunnel, quickTunnelUrl, readRoot, rootPem, startQuickTunnel } from './quick-tunnel.js';
 
 const host = 'test-only-temporary-link.trycloudflare.com';
 const origin = 'https://' + host;
@@ -27,6 +29,90 @@ test('exports the CA at the top of the verified TLS chain in PEM format', () => 
   assert.equal(new X509Certificate(pem).fingerprint256, root.fingerprint256);
 });
 
+test('ESP32 tunnel check sends no credentials and requires the device API response over verified TLS', async t => {
+  t.mock.method(console, 'log', () => {});
+  const root = new X509Certificate(rootCertificates[0]);
+  const check = (statusCode: number, body: string) => {
+    const send = (options: RequestOptions, callback: (res: IncomingMessage) => void) => {
+      assert.equal(options.hostname, host);
+      assert.equal(options.family, 4);
+      assert.equal(options.servername, host);
+      assert.equal(options.rejectUnauthorized, true);
+      assert.equal(options.minVersion, 'TLSv1.2');
+      assert.equal(options.maxVersion, 'TLSv1.2');
+      assert.equal(options.method, 'POST');
+      assert.equal(options.path, '/api/embedded/exchange');
+      assert.deepEqual(options.headers, { 'Content-Type': 'application/json' });
+      const req = new PassThrough();
+      req.once('data', chunk => assert.equal(chunk.toString(), '{}'));
+      req.once('finish', () => {
+        const res = Object.assign(new PassThrough(), {
+          socket: { getPeerCertificate: () => root.toLegacyObject() }, statusCode,
+        });
+        callback(res as unknown as IncomingMessage);
+        res.end(body);
+      });
+      return req;
+    };
+    return readRoot(host, new AbortController().signal, {
+      resolve4: async () => ['192.0.2.1'], send: send as unknown as typeof httpsRequest,
+    });
+  };
+  const pem = await check(401, JSON.stringify({ message: 'Invalid device credential.' }));
+  assert.equal(new X509Certificate(pem).fingerprint256, root.fingerprint256);
+  await assert.rejects(check(401, 'different service'), /device route/);
+  await assert.rejects(check(302, ''), /HTTP 302/);
+  await assert.rejects(check(502, ''), /HTTP 502/);
+});
+
+test('DNS failures and cancellation never start a public request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const options = {
+    resolve4: async () => { throw new Error('ENOTFOUND'); },
+    send: () => assert.fail('unexpected network request'),
+  };
+  await assert.rejects(probeTunnel(host, new AbortController().signal, options), /DNS lookup failed.*ENOTFOUND/);
+  const controller = new AbortController();
+  const pending = probeTunnel(host, controller.signal, { ...options, resolve4: () => new Promise(() => {}) });
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  const stalled = probeTunnel(host, new AbortController().signal, { ...options, resolve4: () => new Promise(() => {}) });
+  t.mock.timers.tick(8000);
+  await assert.rejects(stalled, /DNS lookup failed.*timeout/);
+});
+
+test('the checker distinguishes TCP, TLS and API deadlines and retries only transport failures', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const resolve4 = async () => ['192.0.2.1', '192.0.2.2'];
+  const check = async (events: string[], failure: RegExp, expectedAttempts: number, certificateError = false) => {
+    const used: string[] = [];
+    const send = (options: RequestOptions) => {
+      assert.equal(options.servername, host);
+      assert.equal(options.hostname, host);
+      options.lookup!(host, { family: 4 }, (_, address) => used.push(String(address)));
+      const socket = new EventEmitter();
+      const req = Object.assign(new EventEmitter(), {
+        destroy(error: Error) { req.emit('error', error); },
+        end() {
+          req.emit('socket', socket);
+          for (const event of events) socket.emit(event);
+          if (certificateError) req.destroy(Object.assign(new Error('bad certificate'), { code: 'CERT_HAS_EXPIRED' }));
+          t.mock.timers.tick(16000);
+        },
+      });
+      return req;
+    };
+    await assert.rejects(probeTunnel(host, new AbortController().signal, {
+      resolve4, send: send as unknown as typeof httpsRequest,
+    }), failure);
+    assert.deepEqual(used, (await resolve4()).slice(0, expectedAttempts));
+  };
+  await check([], /TCP port 443 failed for 192\.0\.2\.2: timeout/, 2);
+  await check(['connect'], /TLS 1.2 handshake failed.*timeout/, 2);
+  await check(['connect', 'secureConnect'], /Device API failed.*timeout/, 1);
+  await check(['connect'], /TLS 1.2 handshake failed.*bad certificate/, 1, true);
+});
+
 test('CA lookup waits for DNS and uses the recovered root before offering the device bundle', async t => {
   t.mock.method(console, 'log', () => {});
   const warnings = t.mock.method(console, 'warn', () => {});
@@ -45,7 +131,7 @@ test('CA lookup waits for DNS and uses the recovered root before offering the de
 test('the device bundle is offered after repeated lookup failures and never on shutdown', async t => {
   t.mock.method(console, 'warn', () => {});
   let attempts = 0;
-  const fail = async () => { attempts++; throw new Error('DNS/TLS timeout'); };
+  const fail = async () => { attempts++; throw new Error('DNS lookup failed'); };
   const tunnel = { server: origin };
   const controller = new AbortController();
   await prepareCertificate(tunnel, controller.signal, fail, [0, 0, 0]);
@@ -93,6 +179,8 @@ test('tunnel startup, same-origin browser access, device API authentication and 
   t.after(stop);
   for (let i = 0; i < 200 && !activeTunnel?.ca; i++) await delay(25);
   assert.deepEqual(activeTunnel, { server: origin, ca: 'test CA' });
+  await checkLocalTunnel(origin, address.port);
+  await assert.rejects(checkLocalTunnel('https://previous.trycloudflare.com', address.port), /does not match the active demo/);
   // An empty form reaches input validation (400) only after passing the origin check.
   const login = await post(host, origin);
   assert.equal(login.code, 400);

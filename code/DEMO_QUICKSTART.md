@@ -26,6 +26,29 @@ An existing `Web/backend/.env` and `DATABASE_URL` are preserved; back up the sel
 
 Normal backend startup creates a missing configured startup admin as well. For login trouble, run `npm --prefix Web/backend run user:check` to check account existence, active/admin status and password match without showing the secret. `npm --prefix Web/backend run admin:ensure` provisions the missing configured admin. Existing-account password changes use the application's password-change/recovery flow.
 
+## Share the demo through ngrok
+
+After local setup, stop any demo using port 3000. Use an ngrok installation signed in to the account that owns the assigned dev domain. Keep the ngrok authtoken in the agent's local configuration. The ESP32 uses its own device token.
+
+From `code` in PowerShell, the first command runs optional offline checks and the second starts the demo.
+
+```powershell
+.\Start-Demo-Ngrok.ps1 -Check
+.\Start-Demo-Ngrok.ps1
+```
+
+The launcher uses the assigned HTTPS address in `Start-Demo-Ngrok.ps1`. You can supply another assigned domain with `-Url https://your-domain.ngrok-free.dev`. The launcher listens on loopback, starts ngrok with local request inspection disabled, and checks the [local agent API](https://ngrok.com/docs/gateway/agent/api) on port 4040.
+
+Both launch paths use ngrok's default HTTPS settings. The free account rejected the custom handshake policy with [ERR_NGROK_2263](https://ngrok.com/docs/errors/err_ngrok_2263). The launcher no longer requests that policy.
+
+If Windows blocks Node from starting the ngrok Store app, run `.\Start-Demo-Ngrok.ps1 -AgentOnly` in one PowerShell window. Leave that window open and run `.\Start-Demo-Ngrok.ps1` in a second window. Use the same domain in both.
+
+If Wokwi reports `mbedtls_ssl_handshake returned -0x7280`, the peer closed the connection during TLS setup. The [one-second ngrok handshake deadline](https://ngrok.com/docs/gateway/traffic-policy/actions/terminate-tls) can be too short for a simulated ESP32. Stop the demo and any separately started ngrok agent. Use the Cloudflare launcher below and refresh the ESP32 configuration before retrying.
+
+Open the printed public website or use [localhost](http://localhost:3000). Anyone with the public URL can reach the sign-in page. Use demo data and accounts. The ngrok browser notice may appear on the first visit. Press `Ctrl+C` to stop the demo. If you started ngrok yourself, stop that window too before reusing port 3000.
+
+Keep your dashboard on localhost when presenting from the host computer. Only remote clients and Wokwi need the public URL. The [free plan](https://ngrok.com/docs/pricing-limits/free-plan-limits) allows 20,000 HTTP requests per month. The queue sketch can send one report per second and the simulation mirror can send ten per second. Stop Wokwi between demonstrations to save requests.
+
 ## Share a temporary demo through Cloudflare
 
 After the first local setup, stop the local demo to free port 3000. Run the following commands from `code` in PowerShell. The first command is an optional offline check. It builds the web client and server and tests the connector using a local fixture.
@@ -37,11 +60,55 @@ After the first local setup, stop the local demo to free port 3000. Run the foll
 
 The launcher requires `cloudflared` on PATH. It starts the prepared demo, runs a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) and prints the temporary HTTPS address. Keep PowerShell open. Anyone with that URL can reach the demo. Sign-in, roles and device authentication still apply. You can also sign in at [localhost](http://localhost:3000). Use test data and demo accounts. This launcher uses development settings.
 
-For Wokwi, open **Quản lý → Bộ điều khiển ESP32** as an admin and choose **Public Gateway**. Replace the Wokwi project's `sketch.ino` with the current download from the guide. The form fills in the tunnel address while the server looks up its verified HTTPS root. If the lookup fails after three attempts, the page offers the ESP32's built-in certificate bundle. Leave CA empty in that case. If the board reports that its build needs a PEM, enter the verified root in **Kết nối Wokwi & HTTPS nâng cao**.
+When switching from ngrok, refresh the dashboard at [localhost](http://localhost:3000) and select **Public Gateway** under **Quản lý → Bộ điều khiển ESP32 → Đăng ký thiết bị**. Check that the displayed server matches the new Cloudflare address.
 
-Select **Hàng đợi timer cục bộ** for queue mode when creating a new intersection. For a registered device, reuse the saved credentials or choose **Điều khiển & quản lý thiết bị → Tạo lại mã kết nối** if you lost the token. Regeneration invalidates the previous token. Paste the private one-line JSON into Serial Monitor at 115200 baud while the controller is idle and press Enter. One restart is expected. Look for `Wi-Fi connected` followed by `ESP32 connected: server accepted the device report (HTTP 200).` The phase snapshot message only describes the local lights.
+Keep the Cloudflare launcher running. In a second PowerShell window on the same computer, run this command from `code` and paste only the current public HTTPS address.
 
-Press `Ctrl+C` to stop the website and tunnel. Each new Quick Tunnel has a new address. Update `server` and replace `ca` with the current root, or remove `ca` when using the built-in bundle. Keep the same device ID and token if they are still valid.
+```powershell
+.\Start-Demo-Cloudflare.ps1 -TestUrl (Read-Host 'Cloudflare HTTPS URL')
+```
+
+The check first verifies that the demo on port 3000 recognizes the supplied URL. It then tests IPv4 DNS, TCP port 443, TLS 1.2 and the public device API separately. It tries a second IPv4 address when available if the first connection stalls. All probes send an empty report without a token and expect the device API's own HTTP 401 response. A final optional probe checks ECDHE-RSA support. Its failure leaves the main result unchanged.
+
+| Last result | What to check |
+| --- | --- |
+| Local demo unreachable or URL mismatch | Check [localhost](http://localhost:3000) and use the `Public website` address from the running launcher. |
+| DNS lookup failed | Wait for the tunnel to register. Run the printed `Resolve-DnsName` command to check the hostname on this computer. |
+| TCP or TLS failed | Try opening the same public address in a browser on this computer. Check network access to port 443 and any certificate error. |
+| Unexpected HTTP response or API timeout | Check the running `cloudflared` window for connection errors and confirm that the local site still responds. |
+| `ESP32 public route OK` | The computer reached the public device API. Verify Wokwi separately by looking for HTTP 200 in Serial Monitor. |
+
+If browser Wokwi shows `-0x7280`, the TLS connection closed before the handshake finished. A successful PC check can coexist with this error. On Wokwi-GUEST with a Quick Tunnel and **JSON ngắn**, the sketch tries an RSA certificate on the next connection after a setup failure if the build supports it. Both attempts verify the server name and certificate chain. If the alternate handshake fails, the sketch returns to the default TLS settings. Wait through the second attempt before judging the result.
+
+## Run the simulated ESP32 locally while keeping Cloudflare online
+
+The [Wokwi extension for VS Code](https://marketplace.visualstudio.com/items?itemName=Wokwi.wokwi-vscode) includes a [local gateway](https://docs.wokwi.com/vscode/project-config#iot-gateway-esp32-wifi) and requires a trial or license. The website can keep using the existing Cloudflare or ngrok URL. The board connects directly to the demo on the same PC through the local gateway.
+
+1. Keep the demo running on port 3000. Stop any browser simulation using the same device.
+2. Run `.\Start-Wokwi-Local.ps1` from `code`. This builds the project with Arduino CLI (also bundled with Arduino IDE 2) and the Espressif ESP32 board package. Missing TM1637 and ArduinoJson libraries are installed inside `Embedded/.wokwi-build`. To use your own trusted, compiled ESP32 application instead, run `.\Start-Wokwi-Local.ps1 -Firmware "C:\path\to\sketch.ino.bin"`. Use an application image, never a bootloader or merged flash dump. Add `-NoOpen` to prepare the firmware without opening VS Code.
+3. In the new VS Code window, press F1 and select **Wokwi: Start Simulator**. If required, activate the extension's trial or license.
+4. In your private one-line JSON, set `server` to `http://host.wokwi.internal:3000` and remove any `ca` field. Keep the ID, token and mode. Alternatively, on the updated ESP32 page choose **Backend trên máy này**, open **Cập nhật JSON đã lưu** and convert your previous JSON. This address is for the local gateway only. Keep HTTPS on the public tunnel.
+5. Paste the JSON in the simulator's Serial Monitor. Expect `Wi-Fi connected` and `ESP32 connected: server accepted the device report (HTTP 200).` In queue mode, a connected board runs the default cycle whenever the command queue is empty.
+
+## Connect Wokwi through either tunnel
+
+Open **Quản lý → Bộ điều khiển ESP32** as an admin and choose **Public Gateway**. Update `sketch.ino`, `StrictController.h` and `diagram.json` together in Wokwi using the downloads in the guide. For a custom circuit, preserve your wiring and set `"cpuFrequency": "32"` in the ESP32 board's `attrs` instead of replacing the diagram.
+
+With an active demo tunnel, open **Kết nối Wokwi & HTTPS nâng cao**. The default **JSON ngắn** option omits `ca` and verifies HTTPS with the board's built-in certificate bundle. If the board reports that its build needs a PEM, select **CA PEM** and wait for the verified root or supply one manually. Copy the updated JSON. Changing this option does not rotate your token.
+
+To fix an old or damaged `ca` field, open **Cập nhật JSON đã lưu**, paste the previous one-line Wokwi JSON into **JSON cũ** and click **Cập nhật JSON**. The browser reads the device ID and token locally, uses the registered mode, and replaces the old server and CA with the selected settings. This cannot restore a revoked token.
+
+Select **Hàng đợi timer cục bộ** for queue mode when creating a new intersection. For a registered device, reuse the saved credentials or choose **Điều khiển & quản lý thiết bị → Tạo lại mã kết nối** if you lost the token. Regeneration invalidates the previous token. Paste the private one-line JSON into Serial Monitor at 115200 baud while the controller is idle and press Enter. One restart is expected.
+
+Watch for `Wi-Fi connected`, then `HTTPS handshake complete` and finally `ESP32 connected: server accepted the device report (HTTP 200).` The phase snapshot message only describes the local lights. If the simulator repeatedly reports `task_wdt` and `IDLE0` during HTTPS setup, confirm that you copied the current sketch and restarted the simulation. Its network task shares CPU 0 with the idle task while the traffic lights continue on CPU 1.
+
+When switching providers or restarting a Cloudflare Quick Tunnel, update `server` and replace `ca` with the current root, or remove `ca` when using the built-in bundle. Keep the same device ID, token and mode if they are still valid. The assigned ngrok URL stays the same across restarts.
+
+### Queue mode when the server is unreachable
+
+In queue mode, the default timer starts on the first empty queue response or after 10 simulated seconds without a server response. Each direction gets 30 seconds of green, 3 seconds of yellow and 2 seconds with both directions red. Both countdown displays follow the cycle. The timing constants are in `QueueFallback` in `StrictController.h`.
+
+The board continues polling while it cycles. Serial Monitor prints `Queue online` roughly every 15 simulated seconds while replies are arriving. Reconnecting with an empty queue leaves the countdown unchanged. When the website sends a command, the current cycle finishes through all-red before the command starts. After the last command finishes, the default timer resumes with the opposite direction. Unconfigured boards and boards receiving HTTP 401 or 403 do not start local cycles. Mirror mode follows the simulation and returns to all-red when its lease expires. These timings are for the Wokwi demo.
 
 ## Prepare the AI model
 
@@ -75,7 +142,7 @@ Waiting time means cumulative stopped seconds per observed vehicle, including co
 
 Follow **Quản lý → Bộ điều khiển ESP32**: choose the network path, create a Demo device, open the linked Wokwi ESP32 project, download the five maintained source/circuit files and paste the private one-line configuration into Serial Monitor. The template uses this repository's `sketch.ino`, `StrictController.h`, `MirrorController.h`, `diagram.json` and `libraries.txt`; no separately published project ID is required.
 
-The Public Gateway needs a public backend and cannot reach local/private addresses. The Private Gateway requires a paid plan and its local gateway application. This launcher uses `http://host.wokwi.internal:3000`. For custom HTTPS servers supply the verified root CA PEM. See [Wokwi networking](https://docs.wokwi.com/guides/esp32-wifi).
+The browser Public Gateway needs a public backend. For local access in the browser, the Private Gateway requires a paid plan and a separate gateway application. The VS Code extension includes its own local gateway. Both local options use `http://host.wokwi.internal:3000`. For custom HTTPS servers supply the verified root CA PEM. See [Wokwi networking](https://docs.wokwi.com/guides/esp32-wifi).
 
 In **Mô phỏng giao thông**, load the example using server computation, choose your ESP32 and click **Kết nối Wokwi**. You can click before Wokwi starts: the application waits for the first fresh report, then creates the connection automatically. **Hủy chờ kết nối** cancels the wait. The prepared fixed-timing example works without an AI model; a loaded AI model uses the same connection flow. Clusters A–D default to groups 1–4, with mapping available in the setup details. An existing device/run connection is never silently replaced.
 

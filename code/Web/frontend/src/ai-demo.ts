@@ -1,7 +1,7 @@
 import { exportFile } from "./export-file";
 import { request, nativeClient, androidClient, checkSession } from './connection';
 import { cropFromPoints, pixelCrop, validResolution, type Crop } from './vision-math';
-import { requestTimeout } from './request-policy';
+import { browserApiHeaders, requestTimeout } from './request-policy';
 
 type Prediction = { classId: number; label: string; confidence: number };
 const trafficLabelMap: Record<string, string> = {
@@ -25,7 +25,7 @@ async function aiRequest(path: string, body?: unknown, timeout = requestTimeout(
     if (response.status >= 400) throw Object.assign(new Error(response.data.message || 'AI request failed'), { status: response.status });
     return response.data;
   }
-  const response = await fetch(`/api/demo/${path}`, { method: body === undefined ? 'GET' : 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeout) });
+  const response = await fetch(`/api/demo/${path}`, { method: body === undefined ? 'GET' : 'POST', credentials: 'include', headers: { ...browserApiHeaders(), 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeout) });
   const data = await response.json().catch(() => ({ message: 'Phản hồi AI không hợp lệ.' }));
   checkSession(response.status);
   if (!response.ok) throw Object.assign(new Error(data.message || 'Không thực hiện được yêu cầu AI.'), { status: response.status });

@@ -170,3 +170,70 @@ private:
         return static_cast<int32_t>(now - target) >= 0;
     }
 };
+
+// Wokwi queue mode only. The default timer runs while the queue is empty
+// or offline. Its cycles never enter the server's command history.
+class QueueFallback {
+public:
+    static constexpr uint32_t offlineMs = 10000;
+    static constexpr uint32_t greenSeconds = 30;
+    static constexpr uint32_t yellowSeconds = 3;
+    static constexpr uint32_t clearanceSeconds = 2;
+
+    void begin(uint64_t now, bool configured) {
+        local.begin();
+        lastAccepted = now;
+        enabled = configured;
+        queueEmpty = false;
+        nextRedNS = false;
+    }
+
+    void accepted(uint64_t now, bool empty) {
+        lastAccepted = now;
+        enabled = true;
+        queueEmpty = empty;
+    }
+
+    // Disabled or revoked devices must stay red once the current phase ends.
+    void inhibit() { enabled = false; }
+
+    bool active() const { return local.phase != Phase::Waiting; }
+
+    const StrictController& output(const StrictController& queue) const {
+        return active() ? local : queue;
+    }
+
+    void tick(StrictController& queue, uint64_t now) {
+        const auto ms = static_cast<uint32_t>(now);
+        // The other core may have accepted a response just after loop sampled now.
+        const bool offline = enabled && now >= lastAccepted && now - lastAccepted >= offlineMs;
+        if (offline || !enabled) queue.cancelPending();
+
+        // Finish the full green, yellow and clearance sequence on either
+        // side of a handoff. Never advance both timers simultaneously.
+        if (active()) {
+            local.tick(ms);
+            if (active()) return;
+        }
+        queue.tick(ms);
+        if (queue.active.id) {
+            nextRedNS = !queue.active.redNorthSouth;
+            return;
+        }
+        // A completed command can leave its successor pending until the
+        // next tick. Never insert a default cycle between two commands.
+        if (!enabled || queue.pending.id || (!offline && !queueEmpty)) return;
+
+        local.begin();
+        local.offer(Command(1, nextRedNS, greenSeconds, yellowSeconds, clearanceSeconds));
+        local.tick(ms);
+        nextRedNS = !nextRedNS;
+    }
+
+private:
+    StrictController local;
+    uint64_t lastAccepted = 0;
+    bool enabled = false;
+    bool queueEmpty = false;
+    bool nextRedNS = false;
+};

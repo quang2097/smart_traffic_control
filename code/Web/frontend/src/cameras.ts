@@ -1,4 +1,5 @@
 import { cancelCameraMedia } from './connection';
+import { browserApiHeaders } from './request-policy';
 type Api = (path: string, body?: unknown) => Promise<any>;
 type Camera = { id: string; name: string; source: string; kind: 'demo' | 'snapshot' | 'mjpeg'; mediaPath: string; refreshSeconds: number };
 let cleanup = () => {};
@@ -76,7 +77,7 @@ export function mountCameraViewer(host: HTMLElement, api: Api) {
       const pending = new AbortController(); controller = pending;
       const timeout = setTimeout(() => pending.abort(), 12000);
       try {
-        const response = await fetch(`${camera.mediaPath}?t=${Date.now()}`, { credentials: 'include', signal: pending.signal, cache: 'no-store' });
+        const response = await fetch(`${camera.mediaPath}?t=${Date.now()}`, { credentials: 'include', headers: browserApiHeaders(), signal: pending.signal, cache: 'no-store' });
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.message || 'Camera hiện không khả dụng.');

@@ -32,8 +32,17 @@ test('ESP32 provisioning, scoped credentials, immutable queued commands, acknowl
     assert.equal((await call(path,cookies.admin,{redAxis:'east_west',redSeconds:9,requestId:randomUUID()})).status,400);
     const b=(await (await call(path,cookies.admin,{redAxis:'east_west',redSeconds:30,requestId:randomUUID()})).json()).command;
     let report={deviceId:credential.deviceId,bootId:'a'.repeat(32),phase:'waiting',activeId:null as number|null,completedId:0,remainingMs:0};
-    const exchange=(token=credential.token)=>fetch(base+'/exchange',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(report)});
+    const exchange=(token=credential.token, extra={})=>fetch(base+'/exchange',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({...report,...extra})});
     assert.equal((await exchange('0'.repeat(64))).status,401);
+    const fallback = {phase:'green',redAxis:'east_west',remainingMs:27000};
+    assert.equal((await exchange(credential.token,{fallback,activeId:a.id,phase:'green'})).status,400);
+    assert.equal((await exchange(credential.token,{fallback:{...fallback,phase:'yellow'}})).status,400);
+    assert.equal((await (await exchange(credential.token,{fallback})).json()).next.id,a.id);
+    const localState = (await pool.query('SELECT reported FROM embedded_devices WHERE id=$1',[credential.deviceId])).rows[0].reported;
+    assert.deepEqual(localState.fallback, fallback);
+    assert.equal(localState.activeId,null);
+    assert.equal(localState.completedId,0);
+    assert.equal((await pool.query('SELECT status FROM embedded_commands WHERE id=$1',[a.id])).rows[0].status,'offered');
     assert.equal((await (await exchange()).json()).next.id,a.id);
     assert.equal((await (await exchange()).json()).next.id,a.id,'Lost response must resend the same command');
     report={...report,phase:'green',activeId:a.id,remainingMs:9000};
