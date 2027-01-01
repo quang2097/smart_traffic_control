@@ -473,18 +473,12 @@ This optional simulated LED controller needs the database/backend and an admin a
 
 1. In **Điều khiển giao thông**, create/select an intersection and expand **ESP32 · Bộ điều khiển Wokwi**.
 2. Register a device and keep its one-time connection JSON.
-3. Open the Embedded project in VS Code with PlatformIO and Wokwi installed. Build firmware once:
-
-~~~cmd
-cd /d D:\whateveraboutit\smart_parking\code\Embedded
-pio run
-~~~
-
-4. Run **Wokwi: Start Simulator** in VS Code. Alternatively create an ESP32 Arduino browser project using Embedded's sketch.ino, StrictController.h, diagram.json and libraries.txt.
+3. From `code` in PowerShell, run `.\Start-Wokwi-Local.ps1` to build the current firmware and open `Embedded` in VS Code with the Wokwi extension.
+4. Run **Wokwi: Start Simulator** in VS Code. Alternatively create an ESP32 Arduino browser project using Embedded's sketch.ino, StrictController.h, MirrorController.h, diagram.json and libraries.txt.
 5. Provide a backend address reachable from Wokwi. With its private gateway, use **http://host.wokwi.internal:3000**; the public gateway needs a publicly reachable backend.
-6. Paste the one-line device JSON into Serial Monitor, then queue alternating phases from the dashboard.
+6. In VS Code, click **Wokwi Terminal** in the **Terminal** panel. Paste the one-line device JSON there and press **Enter**. The local build shows the entire line, including the token. Keep the terminal private. In the browser use Serial Monitor.
 
-Runtime timing changes do not require reflashing. This is simulation hardware. Explicitly link a Native policy run and map its four groups in **Thử nghiệm → Mô phỏng giao thông** after the first fresh device report. See [Embedded/README.md](Embedded/README.md) for wiring, networking and credentials. The shared client opens on **Tổng quan**; [screens and workflows](Web/WORKFLOWS.md) describes the navigation.
+Runtime timing changes do not require reflashing. This is simulation hardware. Explicitly link a Native policy run and map its four groups in **Thử nghiệm → Mô phỏng giao thông** after the first fresh device report. See [the local Wokwi guide](DEMO_QUICKSTART.md#run-the-simulated-esp32-locally-while-keeping-cloudflare-online) for setup and serial input. The shared client opens on **Tổng quan**. [Screens and workflows](Web/WORKFLOWS.md) describes the navigation.
 
 ## Stop the applications
 

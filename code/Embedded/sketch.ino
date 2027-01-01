@@ -504,8 +504,59 @@ void pollMirror(uint64_t now, uint64_t& lastPoll) {
     portEXIT_CRITICAL(&controllerMux);
 }
 
+// Only the local VS Code build echoes incoming characters. Never print
+// credentials loaded from storage. Both CR and LF submit a line.
+#ifdef TRAFFIC_WOKWI_LOCAL
+constexpr bool echoSerialInput = true;
+#else
+constexpr bool echoSerialInput = false;
+#endif
+
+void readSerialConfig() {
+    static String line;
+    static bool discard = false;
+    while (Serial.available()) {
+        const int ch = Serial.read();
+        if (ch < 0) break;
+        if (ch == 0x15 || ch == 0x03) { // Ctrl+U or Ctrl+C
+            if (echoSerialInput && line.length()) Serial.println();
+            line = "";
+            discard = false;
+            Serial.println("Input cleared. Paste one line and press Enter.");
+        } else if (ch == '\r' || ch == '\n') {
+            // Empty lines include the LF of a CRLF pair.
+            if (!discard && line.length()) {
+                if (echoSerialInput) Serial.println();
+                if (line == "?") Serial.println("Serial input OK. Paste connection JSON and press Enter.");
+                else configure(line);
+            }
+            line = "";
+            discard = false;
+        } else if (discard) {
+            continue;
+        } else if (ch == '\b' || ch == 0x7f) {
+            if (line.length()) {
+                line.remove(line.length() - 1);
+                if (echoSerialInput) Serial.print("\b \b");
+            }
+        } else if (ch >= 0x20 || ch == '\t') {
+            if (!line.length()) {
+                if (ch == ' ' || ch == '\t') continue;
+                if (!echoSerialInput) Serial.println("Input received (hidden). Enter to submit, Ctrl+U to clear.");
+            }
+            if (line.length() >= 8000 || !line.concat(static_cast<char>(ch))) {
+                // Never parse a truncated credential or the tail of an oversized paste.
+                line = "";
+                discard = true;
+                Serial.println("\r\nInput too long. Press Enter, then paste a shorter line.");
+                continue;
+            }
+            if (echoSerialInput) Serial.write(static_cast<uint8_t>(ch));
+        }
+    }
+}
+
 void communication(void*) {
-    String line;
     uint64_t lastPoll = 0;
     uint64_t lastWifiAttempt = nowMs();
     bool wifiUp = false;
@@ -522,19 +573,7 @@ void communication(void*) {
         WiFi.begin(ssid.c_str(), password.c_str(), ssid == "Wokwi-GUEST" ? 6 : 0);
     }
     for (;;) {
-        while (Serial.available()) {
-            char ch = Serial.read();
-            if (ch == '\n') {
-                if (line.length()) configure(line);
-                line = "";
-            } else if (ch != '\r') {
-                if (line.length() < 8000) line += ch;
-                else {
-                    line = "";
-                    Serial.println("Configuration line too long.");
-                }
-            }
-        }
+        readSerialConfig();
 
         uint64_t now = nowMs();
         if (backend.isEmpty()) {
@@ -622,8 +661,11 @@ void setup() {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
 
-    if (backend.isEmpty()) Serial.println("Paste one-line connection JSON into Serial Monitor.");
-    else Serial.printf("Saved ESP32 configuration loaded. Mode=%s\n",
+    if (backend.isEmpty()) {
+        Serial.println(echoSerialInput
+            ? "Paste connection JSON and press Enter. JSON and token are visible."
+            : "Paste connection JSON and press Enter. Input is hidden. Type ? then Enter to test.");
+    } else Serial.printf("Saved ESP32 configuration loaded. Mode=%s\n",
         controllerMode == ControllerMode::Queue ? "queue" : "simulation_mirror");
     // TLS can occupy CPU 0 longer than the watchdog interval before perform()
     // returns. Share time slices with IDLE0 even during that synchronous call.

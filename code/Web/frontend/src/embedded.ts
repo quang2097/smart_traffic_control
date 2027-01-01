@@ -177,7 +177,7 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
     oldJson.value = reuseStatus.textContent = '';
     if (privateGateway) caField.value = '';
     networkHint.textContent = privateGateway
-      ? 'Chạy Start-Wokwi-Local.ps1 trên máy chủ rồi mở Wokwi trong VS Code (cần bản dùng thử hoặc giấy phép). Nếu dùng trình duyệt, cần bật Private IoT Gateway của gói trả phí. Chọn Cập nhật JSON đã lưu để giữ mã thiết bị.'
+      ? 'Chạy Start-Wokwi-Local.ps1 rồi mở mô phỏng trong VS Code (cần bản dùng thử hoặc giấy phép). Trong Wokwi Terminal, dán JSON một dòng rồi nhấn Enter. Bản chạy cục bộ hiển thị cả token nên hãy giữ kín nội dung cửa sổ này. Nếu dùng trình duyệt, cần bật Private IoT Gateway của gói trả phí. Chọn Cập nhật JSON đã lưu để giữ mã thiết bị.'
       : 'Public Gateway không truy cập localhost hoặc mạng nội bộ. Nhập địa chỉ backend HTTPS công khai. Với HTTPS, điền CA chứng thực trong phần kết nối bên dưới.';
     syncTunnel();
   };

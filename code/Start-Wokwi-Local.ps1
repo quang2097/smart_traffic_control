@@ -45,7 +45,7 @@ function Build-TrafficFirmware {
     } finally {
         $env:ARDUINO_DIRECTORIES_USER = $previous
     }
-    & $cli compile --fqbn esp32:esp32:esp32 --libraries $libraries --output-dir $output $sketch
+    & $cli compile --fqbn esp32:esp32:esp32 --build-property 'compiler.cpp.extra_flags=-DTRAFFIC_WOKWI_LOCAL' --libraries $libraries --output-dir $output $sketch
     if ($LASTEXITCODE) { throw 'Build failed. Check the Espressif ESP32 board package in Arduino IDE, or supply -Firmware with an existing .bin.' }
 }
 
@@ -58,15 +58,24 @@ if ($file.Extension -ne '.bin' -or $file.Length -lt 24 -or $file.Length -gt 4194
     throw 'Select the compiled ESP32 application .bin for this project.'
 }
 $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+$imageText = [Text.Encoding]::ASCII.GetString($bytes)
 if ($bytes[0] -ne 0xe9 -or [BitConverter]::ToUInt16($bytes, 12) -ne 0 -or
-    -not [Text.Encoding]::ASCII.GetString($bytes).Contains('/api/embedded/exchange')) {
+    -not $imageText.Contains('/api/embedded/exchange')) {
     throw 'Expected an ESP32 traffic controller application .bin. Check the project and board type.'
 }
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 if ($file.FullName -ne $target) { Copy-Item -LiteralPath $file.FullName -Destination $target -Force }
 Write-Host "Prepared $target"
 Write-Host 'Keep your demo on port 3000. Stop the browser simulation before using the same device in VS Code.'
-Write-Host 'In VS Code press F1, select Wokwi: Start Simulator, then paste your private JSON with server set to http://host.wokwi.internal:3000.'
+Write-Host 'In VS Code press F1, select Wokwi: Start Simulator, then select Wokwi Terminal in the Terminal panel.'
+if ($imageText.Contains('JSON and token are visible.')) {
+    Write-Host 'Wokwi Terminal shows the full JSON, including your token. Keep the terminal private.'
+} elseif ($imageText.Contains('Serial input OK.')) {
+    Write-Warning 'This firmware hides input. Run .\Start-Wokwi-Local.ps1 without -Firmware to show the JSON in Wokwi Terminal.'
+} else {
+    Write-Warning 'This firmware predates the serial input check. If Enter does nothing, rebuild with .\Start-Wokwi-Local.ps1 without -Firmware.'
+}
+Write-Host 'Paste the one-line JSON into Wokwi Terminal and press Enter. Use http://host.wokwi.internal:3000 as the server.'
 if (-not $NoOpen) {
     if (Get-Command code -CommandType Application -ErrorAction SilentlyContinue) {
         & code --new-window $project
