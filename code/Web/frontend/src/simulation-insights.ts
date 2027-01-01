@@ -3,7 +3,7 @@ import { signalName } from './simulation-results';
 import { freshWokwiReport, planWokwiConnection } from './wokwi-connection';
 
 type Frame = { time: number; done: boolean; group_count: number; observation: number[]; cameras?: { group: number; queueCode: number; queueAge: number }[] };
-type Run = { id: string; policy: string | null; state: Frame; latestDecision?: { time: number; requestedGroups: number[]; selectedAction: number; cameras: { group: number; queueCode: number; queueAge: number }[] } | null };
+type Run = { id: string; policy: string | null; policyFile?: string | null; state: Frame; latestDecision?: { time: number; requestedGroups: number[]; selectedAction: number; cameras: { group: number; queueCode: number; queueAge: number }[] } | null };
 type Device = { id: string; name: string; intersection_name: string; enabled: boolean; online: boolean; last_seen: string | null; controller_mode: string; reported?: { phases?: number[] }; simulation_link?: { id: string; runId: string; source: string; groups: number[] } | null };
 const safe = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]!);
 export function mountInsights(host: HTMLElement, context: { run: () => Run | undefined; server: () => boolean; playing: () => boolean }) {
@@ -29,7 +29,7 @@ export function mountInsights(host: HTMLElement, context: { run: () => Run | und
       mappingCount = frame?.group_count || 4;
       el('demo-mapping').innerHTML = Array.from({ length: count }, (_, i) => `<label>Cụm ${'ABCD'[i]}<select aria-label="Nhóm cho cụm ${'ABCD'[i]}">${Array.from({length: frame?.group_count || 4}, (_, g) => `<option value="${g}" ${i === g ? 'selected' : ''}>Nhóm ${g+1}</option>`).join('')}</select></label>`).join('');
     }
-    el('demo-controller').textContent = !run ? 'Chưa có dữ liệu · nạp ví dụ để bắt đầu.' : `${run.policy ? 'Mô hình AI · đầu ra Native' : 'Chu kỳ cố định · kế hoạch đã lưu'} · ${frame!.time.toFixed(1)}s mô phỏng · ${frame!.done ? 'hoàn tất' : context.playing() ? 'đang chạy' : 'tạm dừng'}`;
+    el('demo-controller').textContent = !run ? 'Chưa có dữ liệu · nạp ví dụ để bắt đầu.' : `${run.policy ? 'Mô hình AI · ' + (run.policyFile || 'đầu ra Native') : 'Chu kỳ cố định · kế hoạch đã lưu'} · ${frame!.time.toFixed(1)}s mô phỏng · ${frame!.done ? 'hoàn tất' : context.playing() ? 'đang chạy' : 'tạm dừng'}`;
     el('demo-lamps').innerHTML = lamps(Array.from({length: count}, (_, i) => frame ? frame.observation[i * 14 + 4] : null), Array.from({length: count}, (_, i) => `Nhóm ${i + 1}`), true);
     const clearance = frame ? Array.from({length: frame.group_count}, (_, g) => frame.observation[g * 14 + 7]).filter(t => t > 0) : [];
     el('demo-clearance').textContent = clearance.length ? `Đang giữ đỏ toàn phần an toàn · còn ${Math.max(...clearance).toFixed(1)}s.` : run ? 'Các pha đèn đang tuân thủ thời gian xanh/vàng/đỏ an toàn của Native.' : '';

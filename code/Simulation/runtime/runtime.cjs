@@ -108,6 +108,22 @@ function settings(input = {}) {
     fail("Cấu hình xóa xe kẹt phải là boolean.");
   return result;
 }
+// Read only the immutable scenario files. A replacement controller must never
+// inherit the previous model or its deployment contract.
+async function scenarioFiles(session) {
+  const files = {};
+  for (const [key, filename] of [
+    ["map", "map.png"],
+    ["nodes", "network.nodes"],
+    ["signals", "network.signals"],
+  ]) {
+    files[key] = {
+      name: session.files[key],
+      data: (await fs.readFile(path.join(session.directory, filename))).toString("base64"),
+    };
+  }
+  return files;
+}
 class Lines {
   constructor(command, args) {
     this.process = spawn(command, args, {
@@ -312,34 +328,18 @@ class SimulationRuntime {
       this.cloning = true;
       try {
         const input = {
+          ...await scenarioFiles(s),
           settings: { ...s.settings, seed: body.seed ?? s.settings.seed, duration: body.duration ?? s.settings.duration },
           algorithm: s.algorithm || "Auto",
           clientId: body.clientId ?? s.clientId,
         };
-        for (const [key, filename] of [
-          ["map", "map.png"],
-          ["nodes", "network.nodes"],
-          ["signals", "network.signals"],
-          [
-            "policy",
-            s.files.policy && body.controller !== 'saved'
-              ? "policy" + path.extname(s.files.policy).toLowerCase()
-              : null,
-          ],
-        ]) {
-          if (filename)
-            input[key] = {
-              name: s.files[key],
-              data: (
-                await fs.readFile(path.join(s.directory, filename))
-              ).toString("base64"),
-            };
-        }
-        if (input.policy) {
-          const filename = path.join(
-            s.directory,
-            "policy" + path.extname(s.files.policy).toLowerCase() + ".json",
-          );
+        if (s.files.policy && body.controller !== 'saved') {
+          const model = path.join(s.directory, "policy" + path.extname(s.files.policy).toLowerCase());
+          input.policy = {
+            name: s.files.policy,
+            data: (await fs.readFile(model)).toString("base64"),
+          };
+          const filename = model + ".json";
           if (existsSync(filename))
             input.metadata = {
               name: "contract.json",
@@ -561,6 +561,7 @@ class SimulationRuntime {
         ? s.contract.schema + " policy"
         : "saved signal timings",
       policy: s.policyInfo ?? null,
+      policyFile: s.files?.policy ?? null,
       policyContract: s.contract ?? null,
       playing: Boolean(s.driver),
       persistent: Boolean(s.persistent),
@@ -592,7 +593,7 @@ class SimulationRuntime {
       s.state.group_count !== s.contract.groups ||
       s.state.policyObservation.length !== s.contract.observationSize
     )
-      fail("Số nhóm/đặc trưng của bản đồ không khớp policy.");
+      fail(`Mô hình cần ${s.contract.groups} nhóm đèn và ${s.contract.observationSize} đầu vào. Bản đồ có ${s.state.group_count} nhóm đèn và ${s.state.policyObservation.length} đầu vào. Chọn bản đồ phù hợp trong “Nạp mô hình AI”.`);
     if (
       s.contract.cameraLayout.length &&
       JSON.stringify(
@@ -671,6 +672,15 @@ class SimulationRuntime {
   async create(owner, body, allocation) {
     if (!this.health().available)
       fail("Chưa cài runtime. Chạy npm run build trong Simulation.", 503);
+    if (body.sourceId !== undefined) {
+      const source = this.sessions.get(body.sourceId);
+      if (!source?.state || source.owner !== owner)
+        fail("Phiên mô phỏng không tồn tại hoặc đã hết hạn.", 404);
+      if (["map", "nodes", "signals", "settings"].some(key => Object.hasOwn(body, key)))
+        fail("Chọn phiên hiện tại hoặc tải kịch bản mới.");
+      body = { ...body, ...await scenarioFiles(source), settings: source.scenarioSettings };
+      if (!this.sessions.has(source.id)) fail("Phiên mô phỏng đã đóng.", 404);
+    }
     const config = settings(body.settings),
       map = asset(body.map, "map", 12 * 1024 * 1024),
       nodes = asset(body.nodes, "nodes", 2 * 1024 * 1024),
@@ -726,6 +736,7 @@ class SimulationRuntime {
       allocation,
       directory,
       settings: config,
+      scenarioSettings: { ...config },
       algorithm: body.algorithm || "Auto",
       touched: Date.now(),
       busy: true,

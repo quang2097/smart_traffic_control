@@ -99,6 +99,7 @@ state[:, 0, 0] = 2
 with torch.no_grad():
     scores = model(probe)
     assert (scores[1]-scores[0]).abs().max().item() > 1e-6, 'Camera ages do not affect the Native model'
-export_policy(model, dict(group_count=4, camera_layout=layout), cfg, output/'native',)
+native_meta = dict(group_count=4, camera_layout=layout, **training_reward_profile(meta))
+export_policy(model, native_meta, cfg, output/'native')
 torch.save(dict(version=VERSION, model=model.state_dict()), output/'native/training_state.pt')
 print('Fresh Native camera/group deployment fixtures saved (untrained test model).')

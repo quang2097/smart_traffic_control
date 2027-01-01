@@ -56,6 +56,7 @@ type Run = {
   id: string;
   controller: string;
   policy: string | null;
+  policyFile?: string | null;
   settings: Record<string, unknown>;
   state: Frame;
   playing?: boolean;
@@ -138,7 +139,33 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   const entry = document.createElement('section'); entry.className = 'demo-entry';
   entry.innerHTML = '<div><strong>Bắt đầu nhanh · Ngã tư 4 hướng mẫu</strong><span>Chạy thử kịch bản 120 giây để xem AI điều chỉnh pha đèn, không cần chuẩn bị tệp.</span></div><button type="button" class="primary" id="sim-example">Chạy kịch bản mẫu</button><p id="sim-example-status" class="field-help" role="status">Đã kèm sẵn bản đồ và cấu hình đèn mẫu.</p>';
   viewer.before(entry);
-  entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', '<button type="button" id="sim-config-open" aria-controls="sim-configuration" aria-expanded="false">Nhập tệp .traffic</button>');
+  entry.querySelector('#sim-example')!.insertAdjacentHTML('afterend', `
+    <button type="button" id="sim-model-open" aria-controls="sim-model" aria-expanded="false">Nạp mô hình AI</button>
+    <button type="button" id="sim-config-open" aria-controls="sim-configuration" aria-expanded="false">Nhập tệp .traffic</button>`);
+  const modelPanel = document.createElement('section');
+  modelPanel.id = 'sim-model'; modelPanel.className = 'surface-card'; modelPanel.hidden = true;
+  modelPanel.innerHTML = `
+    <h3>Mô hình điều khiển đèn</h3>
+    <p id="sim-model-target"></p>
+    <div class="sim-configuration-sources">
+      <label>Bản đồ cho mô hình
+        <select id="sim-model-scenario">
+          <option value="current" disabled hidden>Bản đồ hiện tại</option>
+          <option value="four" selected>Ngã tư mẫu · 4 nhóm đèn · 8 camera</option>
+          <option value="two">Ngã tư mẫu · 2 nhóm đèn · 4 camera</option>
+        </select>
+      </label>
+      <label>Mô hình TorchScript hoặc ONNX (tối đa 100 MB)
+        <input id="sim-model-file" type="file" accept=".pt,.pth,.onnx">
+      </label>
+      <label>Thông số JSON (tùy chọn, tối đa 70 KB)
+        <input id="sim-model-metadata" type="file" accept=".json" disabled>
+      </label>
+    </div>
+    <p class="field-help">Chọn tệp .pt, .pth hoặc .onnx tin cậy đã xuất để điều khiển các nhóm đèn. Nếu thông số chưa được nhúng, chọn thêm model_meta.json. Không dùng mô hình nhận diện xe hoặc checkpoint huấn luyện.</p>
+    <button type="button" id="sim-model-load" disabled>Áp dụng mô hình</button>
+    <button type="button" id="sim-model-fixed" hidden>Dùng chu kỳ cố định</button>
+    <p id="sim-model-status" role="status" aria-live="polite"></p>`;
   const configurationPanel = document.createElement('section');
   configurationPanel.id = 'sim-configuration'; configurationPanel.className = 'surface-card'; configurationPanel.hidden = true;
   configurationPanel.innerHTML = `
@@ -150,11 +177,11 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       <label>Hoặc chọn tệp .traffic trên máy<input id="sim-configuration-file" type="file" accept=".traffic"></label>
     </div>
     <label class="check"><input id="sim-configuration-policy" type="checkbox" checked> Nạp kèm mô hình nếu được bật trong cấu hình</label>
-    <p class="field-help">Chỉ nạp mô hình được đóng gói trong tệp và có nguồn tin cậy.</p>
+    <p class="field-help">Chỉ nạp mô hình có nguồn tin cậy. Để dùng mô hình riêng, bỏ chọn ô trên, nạp cấu hình rồi chọn “Nạp mô hình AI”.</p>
     <details><summary>Phạm vi khôi phục</summary><p class="field-help">Giữ nguyên bản đồ, mạng đường và tín hiệu. Nạp seed, giới hạn xe, camera, nhu cầu và thời gian điều khiển tương thích. Tùy chọn biên tập, phân bố loại xe và thiết lập huấn luyện của Traffic Lab không được áp dụng trong giao diện web. Tệp tối đa 128 MB.</p></details>
     <button type="button" id="sim-configuration-load" disabled>Nạp cấu hình</button>
     <p id="sim-configuration-status" role="status" aria-live="polite"></p>`;
-  entry.after(configurationPanel);
+  entry.after(modelPanel, configurationPanel);
   host.querySelector<HTMLElement>('#sim-status')!.hidden = true;
   viewer.querySelector('.sim-viewport')!.insertAdjacentHTML('beforeend', `<img id="sim-preview" class="demo-preview" src="${examplePreview}" alt="Bản xem trước nút giao bốn nhóm · chưa chạy mô phỏng">`);
   void preparePreview(host.querySelector('#sim-preview')!);
@@ -184,6 +211,11 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     );
   let filesValid = false, setupBusy = false, exampleLoading = false, configurationLoading = false;
   const configurationFile = el<HTMLInputElement>('sim-configuration-file');
+  const modelFile = el<HTMLInputElement>('sim-model-file');
+  const modelScenario = el<HTMLSelectElement>('sim-model-scenario');
+  const modelMetadata = el<HTMLInputElement>('sim-model-metadata');
+  const modelStatus = el('sim-model-status');
+  const modelFixed = el<HTMLButtonElement>('sim-model-fixed');
   const preset = el<HTMLSelectElement>('sim-configuration-preset');
   let listingPresets = false;
   const fileSummary = () => {
@@ -299,6 +331,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
               const source = await call("map", { id });
               image = await displayPngMap(source.data);
               run = next;
+              resetSourceMessages();
               playing = Boolean(next.playing);
               focusIntersection();
               present();
@@ -381,6 +414,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     generation++;
     pause();
     run = undefined;
+    resetSourceMessages();
     hoveredGroup = null;
     hoverSource = null;
     insights.update(); comparison.update();
@@ -398,7 +432,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     controls();
   }
   function controls() {
-    setupBusy = busy || configurationLoading;
+    setupBusy = busy || configurationLoading || exampleLoading;
     el<HTMLSelectElement>("sim-compute").disabled = busy || configurationLoading || Boolean(run);
     if (fleet.linked()) el<HTMLSelectElement>("sim-speed").value = "1";
     el<HTMLSelectElement>("sim-speed").disabled = serverMode || fleet.linked();
@@ -406,12 +440,17 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       el<HTMLButtonElement>(id).disabled = !run || busy || configurationLoading || comparison.busy();
     el<HTMLButtonElement>("sim-play").disabled = !run || run.state.done || busy || configurationLoading;
     el<HTMLButtonElement>("sim-load").disabled = busy || configurationLoading || comparison.busy() || !filesValid;
-    el<HTMLButtonElement>('sim-example').disabled = busy || configurationLoading || exampleLoading || comparison.busy();
-    el<HTMLButtonElement>('sim-config-open').disabled = busy || configurationLoading || comparison.busy();
+    const loading = setupBusy || comparison.busy();
+    el<HTMLButtonElement>('sim-example').disabled = loading;
+    el<HTMLButtonElement>('sim-config-open').disabled = loading;
+    el<HTMLButtonElement>('sim-model-open').disabled = loading;
+    modelFile.disabled = modelScenario.disabled = modelFixed.disabled = loading;
+    modelFixed.hidden = !run?.policy || modelScenario.value !== 'current';
+    modelMetadata.disabled = el<HTMLButtonElement>('sim-model-load').disabled = loading || !modelFile.files?.length;
     configurationFile.disabled = setupBusy;
     preset.disabled = setupBusy || listingPresets || preset.options.length <= 1;
     el<HTMLInputElement>('sim-configuration-policy').disabled = busy || configurationLoading;
-    el<HTMLButtonElement>('sim-configuration-load').disabled = setupBusy || exampleLoading || comparison.busy() || !(configurationFile.files?.length || preset.value);
+    el<HTMLButtonElement>('sim-configuration-load').disabled = loading || !(configurationFile.files?.length || preset.value);
     if (local && !desktop)
       el<HTMLInputElement>("sim-token").disabled = busy || Boolean(run);
     host.classList.toggle('sim-has-run', Boolean(run));
@@ -707,6 +746,63 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   };
   type InputAsset = {name: string; data: string};
   type ExampleInput = {map: InputAsset; nodes: InputAsset; signals: InputAsset; policy?: InputAsset; metadata?: InputAsset; settings: Record<string, unknown>};
+  type Controller = 'policy' | 'fixed';
+  type Source = { input: ExampleInput; display?: HTMLCanvasElement } | { controller: Controller };
+  function resetSourceMessages() {
+    modelStatus.textContent = '';
+    modelStatus.classList.remove('traffic-error');
+    modelScenario.options[0].hidden = modelScenario.options[0].disabled = !run;
+    modelScenario.value = run ? 'current' : 'four';
+    el('sim-model-target').textContent = run
+      ? `Bản đồ hiện tại có ${run.state.group_count} nhóm đèn. Đổi bộ điều khiển sẽ bắt đầu lại từ 0 giây và gỡ liên kết thiết bị của lần chạy cũ.`
+      : 'Chọn bản đồ có số nhóm đèn và camera khớp với mô hình. Không cần tệp .traffic.';
+    el('sim-configuration-status').textContent = '';
+    el('sim-example-status').textContent = run
+      ? `Đang dùng: ${run.policyFile || run.policy || 'Chu kỳ cố định'} · ${run.state.group_count} nhóm đèn.`
+      : 'Đã kèm sẵn bản đồ và cấu hình đèn mẫu.';
+  }
+  resetSourceMessages();
+  function toggleSourcePanel(panel: HTMLElement) {
+    const opening = panel.hidden;
+    modelPanel.hidden = panel !== modelPanel || !opening;
+    configurationPanel.hidden = panel !== configurationPanel || !opening;
+    el('sim-model-open').setAttribute('aria-expanded', String(!modelPanel.hidden));
+    el('sim-config-open').setAttribute('aria-expanded', String(!configurationPanel.hidden));
+  }
+  el('sim-model-open').onclick = () => toggleSourcePanel(modelPanel);
+  modelScenario.onchange = () => {
+    modelStatus.textContent = '';
+    controls();
+  };
+  modelFile.onchange = () => {
+    // A contract selected for another model can override embedded settings.
+    modelMetadata.value = '';
+    modelStatus.textContent = '';
+    controls();
+  };
+  modelMetadata.onchange = () => { modelStatus.textContent = ''; };
+  async function changeController(controller: Controller) {
+    if (setupBusy || comparison.busy()) return;
+    const previous = run?.id;
+    if (run && (run.state.time > 0 || playing || fleet.linked())) {
+      if (!await confirmSimulationAction('Đổi bộ điều khiển?', 'Lần chạy mới bắt đầu từ 0 giây trên bản đồ đã chọn. Nếu có thiết bị đang liên kết, hãy liên kết lại sau khi đổi.', 'Đổi bộ điều khiển')) return;
+      if (disposed || previous !== run?.id) return;
+    }
+    modelStatus.classList.remove('traffic-error');
+    modelStatus.textContent = controller === 'policy' ? 'Đang kiểm tra mô hình và các nhóm đèn…' : 'Đang khôi phục chu kỳ cố định…';
+    try {
+      if (await loadSimulation({ controller })) modelStatus.textContent = el('sim-status').textContent;
+    } catch (error) {
+      if (disposed) return;
+      const message = error instanceof Error ? error.message : String(error);
+      const kept = previous && previous === run?.id ? ' · Kịch bản trước vẫn được giữ.' : '';
+      modelStatus.textContent = `Chưa đổi được bộ điều khiển. ${message}${kept}`;
+      modelStatus.classList.add('traffic-error');
+      report(modelStatus.textContent, true);
+    }
+  }
+  el('sim-model-load').onclick = () => changeController('policy');
+  modelFixed.onclick = () => changeController('fixed');
   el<HTMLFormElement>('sim-form').onsubmit = event => {
     event.preventDefault();
     void loadSimulation().catch(error => report(error.message, true));
@@ -714,21 +810,20 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   el('sim-example').onclick = async () => {
     if (busy || exampleLoading || comparison.busy()) return;
     exampleLoading = true;
-    el<HTMLButtonElement>('sim-example').disabled = true;
+    controls();
     try {
       const example = await fleetApi('/api/simulation/example');
       if (disposed) return;
-      const loaded = await loadSimulation(example.input);
+      const loaded = await loadSimulation({ input: example.input });
       if (!loaded || disposed) { if (!disposed) el('sim-example-status').textContent = 'Chưa nạp được ví dụ. Xem thông báo mô phỏng và kiểm tra runtime trên máy đã chọn.'; return; }
       el('sim-example-status').textContent = example.scenario.policyReview
         ? `Kịch bản ${example.scenario.version} · mô hình được duyệt ${example.scenario.policyReview.reviewedAt}. Hiệu quả được đo trong bảng so sánh.`
-        : `Kịch bản ${example.scenario.version} · chu kỳ cố định. Chưa cài mô hình đã duyệt; nạp mô hình riêng trong Thiết lập nâng cao để thử AI.`;
+        : `Kịch bản ${example.scenario.version} · chu kỳ cố định. Chọn “Nạp mô hình AI” để thử mô hình riêng.`;
     } catch (error) { report((error as Error).message, true); }
     finally { exampleLoading = false; if (!disposed) controls(); }
   };
   el('sim-config-open').onclick = async () => {
-    configurationPanel.hidden = !configurationPanel.hidden;
-    el('sim-config-open').setAttribute('aria-expanded', String(!configurationPanel.hidden));
+    toggleSourcePanel(configurationPanel);
     if (configurationPanel.hidden || listingPresets) return;
     listingPresets = true;
     const previous = preset.value;
@@ -781,7 +876,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (imported.policy) input.policy = await asset(imported.policy.name, imported.policy.bytes);
       if (imported.metadata) input.metadata = await asset(imported.metadata.name, imported.metadata.bytes);
       if (disposed) return;
-      const loaded = await loadSimulation(input, display);
+      const loaded = await loadSimulation({ input, display });
       if (disposed) return;
       if (!loaded) throw new Error('Việc nạp cấu hình bị gián đoạn. Vui lòng thử lại.');
       const summary = imported.summary;
@@ -796,7 +891,42 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     }
     finally { configurationLoading = false; if (!disposed) controls(); }
   };
-  async function loadSimulation(example?: ExampleInput, preparedMap?: HTMLCanvasElement) {
+  async function policyFiles(policyId: string, metadataId: string) {
+    const name = el<HTMLInputElement>(policyId).files?.[0]?.name;
+    if (!name || !/\.(pt|pth|onnx)$/i.test(name)) throw new Error('Chọn tệp TorchScript (.pt, .pth) hoặc ONNX (.onnx).');
+    const metadata = el<HTMLInputElement>(metadataId).files?.length ? await file(metadataId, 70000) : undefined;
+    return { policy: await file(policyId, 100 * 1024 * 1024), metadata };
+  }
+  async function prepareSimulation(source?: Source): Promise<{body: Record<string, unknown>; display: HTMLCanvasElement}> {
+    if (source && 'input' in source)
+      return { body: { ...source.input }, display: source.display ?? await displayPngMap(source.input.map.data) };
+    if (source) {
+      const controller = source.controller === 'policy' ? await policyFiles('sim-model-file', 'sim-model-metadata') : {};
+      if (modelScenario.value === 'current' && run && image)
+        return { body: { sourceId: run.id, ...controller }, display: image };
+      // Start with just the sample intersection, even if the server has a bundled policy.
+      const examples: {input: ExampleInput; twoGroupInput?: ExampleInput | null} = await fleetApi('/api/simulation/example');
+      const input = modelScenario.value === 'two' ? examples.twoGroupInput : examples.input;
+      if (!input) throw new Error('Không tìm thấy bản đồ mẫu 2 nhóm. Kiểm tra thư mục Map của Traffic_Simulation và khởi động lại máy chủ.');
+      const { map, nodes, signals, settings } = input;
+      return { body: { map, nodes, signals, settings, ...controller }, display: await displayPngMap(map.data) };
+    }
+    const settings: Record<string, unknown> = {};
+    for (const [key] of options)
+      settings[key] = Number(host.querySelector<HTMLInputElement>(`[name="${key}"]`)!.value);
+    settings.groupOrder = host.querySelector<HTMLSelectElement>("[name=groupOrder]")!.value;
+    settings.removeStoppedOpenJunctions = host.querySelector<HTMLInputElement>("[name=removeStoppedOpenJunctions]")!.checked;
+    settings.groups = host.querySelector<HTMLInputElement>("[name=groups]")!.value.trim();
+    const [map, nodes, signals] = await Promise.all([
+      file("sim-map", 12 * 1024 * 1024),
+      file("sim-nodes", 2 * 1024 * 1024),
+      file("sim-signals", 1024 * 1024),
+    ]);
+    const controller = el<HTMLSelectElement>("sim-controller").value === "policy"
+      ? await policyFiles('sim-policy', 'sim-metadata') : {};
+    return { body: { map, nodes, signals, settings, ...controller }, display: await displayPngMap(map.data) };
+  }
+  async function loadSimulation(source?: Source) {
     if (busy || comparison.busy()) throw new Error('Đợi thao tác hiện tại hoàn tất.');
     pause();
     busy = true;
@@ -804,37 +934,9 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     const current = ++generation;
     report("Đang nạp tệp và khởi tạo engine…");
     try {
-      const config: Record<string, unknown> = { ...example?.settings };
-      if (!example) {
-        for (const [key] of options)
-          config[key] = Number(host.querySelector<HTMLInputElement>(`[name="${key}"]`)!.value);
-        config.groupOrder = host.querySelector<HTMLSelectElement>("[name=groupOrder]")!.value;
-        config.removeStoppedOpenJunctions = host.querySelector<HTMLInputElement>("[name=removeStoppedOpenJunctions]")!.checked;
-        config.groups = host.querySelector<HTMLInputElement>("[name=groups]")!.value.trim();
-      }
-      const [map, nodes, signals] = example ? [example.map, example.nodes, example.signals] : await Promise.all([
-        file("sim-map", 12 * 1024 * 1024),
-        file("sim-nodes", 2 * 1024 * 1024),
-        file("sim-signals", 1024 * 1024),
-      ]);
-      const policy = example ? example.policy :
-        el<HTMLSelectElement>("sim-controller").value === "policy"
-          ? await file("sim-policy", 100 * 1024 * 1024)
-          : undefined;
-      const metadata = example ? example.metadata :
-        policy && el<HTMLInputElement>("sim-metadata").files?.length
-          ? await file("sim-metadata", 70000)
-          : undefined;
-      const display = preparedMap ?? await displayPngMap(map.data);
+      const { body, display } = await prepareSimulation(source);
       if (disposed || current !== generation) return;
-      const next: Run = await call("create", {
-        map,
-        nodes,
-        signals,
-        policy,
-        metadata,
-        settings: config,
-      });
+      const next: Run = await call("create", body);
       if (disposed || current !== generation) {
         void call("release", { id: next.id }).catch(() => {});
         return;
@@ -844,6 +946,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (disposed || current !== generation) { void call("release", { id: next.id }).catch(() => {}); return; }
       image = display;
       run = next;
+      resetSourceMessages();
       setup.open = false;
       for (const [key, value] of Object.entries(next.settings)) {
         const field = host.querySelector<HTMLInputElement | HTMLSelectElement>(
@@ -860,7 +963,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       present();
       viewer.scrollIntoView({ block: "start" });
       report(
-        `Đã nạp · ${next.policy ? "Mô hình AI" : "Chu kỳ cố định"} · nhấn Phát để bắt đầu.`,
+        `Đã nạp · ${next.policy ? next.policyFile || "Mô hình AI" : "Chu kỳ cố định"} · nhấn Phát để bắt đầu.`,
       );
       return true;
     } catch (error) {
@@ -1183,9 +1286,11 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   const heartbeat = setInterval(() => {
     if (disposed || !run || heartbeatBusy) return;
     heartbeatBusy = true;
-    void call("heartbeat", { id: run.id })
+    const id = run.id;
+    void call("heartbeat", { id })
       .catch((error) => {
-        if (!disposed) {
+        // The old run may be released while a replacement controller loads.
+        if (!disposed && !busy && run?.id === id) {
           report((error as Error).message, true);
           unavailable();
         }

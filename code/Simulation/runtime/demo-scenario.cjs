@@ -4,6 +4,25 @@ const { createHash } = require('node:crypto');
 const { asset } = require('./runtime.cjs');
 const root = path.resolve(__dirname, '../scenarios/four-way');
 
+// Optional submodule example for two-group policies. Use the original map and
+// signal assets directly so a model upload never needs a Traffic Lab archive.
+async function twoGroupExample(settings) {
+  const stem = 'simulation_4_way_2_lane';
+  const directory = path.resolve(__dirname, '../../../submodule/Traffic_Simulation/Map', stem);
+  const input = { settings: { ...settings, scale: 0.08, groups: '0,1,0,1' } };
+  for (const [kind, suffix] of [['map', '.png'], ['nodes', '.nodes'], ['signals', '.nodes.signals']]) {
+    const name = stem + suffix;
+    try {
+      const data = await fs.readFile(path.join(directory, name), 'base64');
+      input[kind] = { name, data };
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+  return input;
+}
+
 // This is a versioned scenario, never an automatically selected training fixture.
 async function loadExample(policyManifest = process.env.TRAFFIC_DEMO_POLICY_MANIFEST) {
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'scenario.json'), 'utf8'));
@@ -34,6 +53,6 @@ async function loadExample(policyManifest = process.env.TRAFFIC_DEMO_POLICY_MANI
       trainingSummary: review.trainingSummary, evaluationSummary: review.evaluationSummary, sha256: review.sha256.toLowerCase() };
   }
   return { scenario: { name: manifest.name, version: manifest.version, sourceRevision: manifest.sourceRevision,
-    groups: manifest.groups, policyReview }, input };
+    groups: manifest.groups, policyReview }, input, twoGroupInput: await twoGroupExample(manifest.settings) };
 }
 module.exports = { loadExample };

@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync, existsSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const {
   SimulationRuntime,
@@ -56,18 +57,19 @@ if (process.env.SIMULATION_REQUIRE_FIXTURES === "1")
         "; run tests/make_policy_fixture.py first",
     );
 
-test("updated four-lane map loads eight physical signals and version-9 camera settings", async () => {
+// Use the same stable signal IDs and camera layout as the bundled example.
+function fourWayFiles() {
+  const load = (name) => ({
+    name,
+    data: readFileSync(path.resolve(__dirname, "../scenarios/four-way", name)).toString("base64"),
+  });
+  return { map: load("map.png"), nodes: load("network.nodes"), signals: load("network.signals") };
+}
+test("bundled four-way map loads eight physical signals and version-9 camera settings", async () => {
   const runtime = new SimulationRuntime();
   try {
-    const directory = path.resolve(fixture, "../../../Map");
-    const load = (name) => ({
-      name,
-      data: readFileSync(path.join(directory, name)).toString("base64"),
-    });
     const run = await runtime.call("owner", "create", {
-      map: load("4_Lanes.png"),
-      nodes: load("4_Lanes.nodes"),
-      signals: load("4_Lanes.png.signals"),
+      ...fourWayFiles(),
       settings: { duration: 10, maxVehicles: 20 },
     });
     assert.equal(run.state.signals.length, 8);
@@ -399,16 +401,9 @@ test(
 );
 
 function nativeInput(extension, metadata = false) {
-  const directory = path.resolve(fixture, "../../../Map");
-  const load = (name) => ({
-    name,
-    data: readFileSync(path.join(directory, name)).toString("base64"),
-  });
   const policyName = "traffic_policy." + extension;
   return {
-    map: load("4_Lanes.png"),
-    nodes: load("4_Lanes.nodes"),
-    signals: load("4_Lanes.nodes.signals"),
+    ...fourWayFiles(),
     policy: {
       name: policyName,
       data: readFileSync(
@@ -434,6 +429,76 @@ function nativeInput(extension, metadata = false) {
     },
   };
 }
+test("late selection accepts the notebook's elapsed-time cap and rejects unsigned timer formats", {
+  skip: !existsSync(path.resolve(__dirname, "../.runtime/native/model_meta.json")),
+}, async () => {
+  const runtime = new SimulationRuntime();
+  try {
+    const result = spawnSync(runtime.python, ["-c", `
+import json, sys
+from rl_policy_worker import Policy
+contract = json.load(sys.stdin)["contract"]
+for mode in ("signed_timers_v1", "clamped_signed_timers_v1", "clamped_timers_v1", "unknown", None):
+    policy = Policy.__new__(Policy)
+    policy.config = dict(contract, input_preprocessing=mode, max_elapsed_timer_s=120)
+    try:
+        policy.configure_contract()
+    except ValueError as error:
+        if mode in ("signed_timers_v1", "clamped_signed_timers_v1") or "signed controller timer" not in str(error):
+            raise
+    else:
+        if not policy.late_selection or mode not in ("signed_timers_v1", "clamped_signed_timers_v1"):
+            raise AssertionError(mode)
+`], {
+      cwd: path.join(runtime.directory, "policy"),
+      input: readFileSync(path.resolve(__dirname, "../.runtime/native/model_meta.json")),
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+  } finally {
+    await runtime.close();
+  }
+});
+test("a scenario can switch controllers without re-uploading its files or inheriting model settings", {
+  skip: !["pt", "onnx"].every(ext => existsSync(path.resolve(__dirname, "../.runtime/native/traffic_policy." + ext))),
+}, async () => {
+  const runtime = new SimulationRuntime();
+  try {
+    const { policy, metadata, ...scenario } = nativeInput("pt", true);
+    scenario.settings.seed = 123;
+    scenario.settings.decisionInterval = 4;
+    const original = await runtime.call("owner", "create", scenario);
+    const sourceId = original.id;
+    await assert.rejects(runtime.call("other", "create", { sourceId, policy }), { status: 404 });
+    await assert.rejects(runtime.call("owner", "create", { sourceId, ...scenario }), { status: 400 });
+    await assert.rejects(runtime.call("owner", "create", {
+      sourceId, policy, metadata: { name: "bad.json", data: "AA==" },
+    }), /JSON/);
+    assert.equal(runtime.sessions.size, 1);
+    const pt = await runtime.call("owner", "create", { sourceId, policy, metadata });
+    assert.equal(pt.policyFile, "traffic_policy.pt");
+    assert.equal(pt.settings.decisionInterval, 0.5);
+    assert.equal(pt.settings.seed, 123);
+    assert.equal((await runtime.call("owner", "map", { id: pt.id })).data, scenario.map.data);
+    assert.equal((await runtime.call("owner", "inspect", { id: sourceId })).policy, null);
+    await runtime.call("owner", "release", { id: sourceId });
+    assert.ok((await runtime.call("owner", "advance", { id: pt.id, seconds: 2 })).latestDecision);
+    const onnx = await runtime.call("owner", "create", {
+      sourceId: pt.id, policy: nativeInput("onnx").policy,
+    });
+    assert.equal(onnx.policyFile, "traffic_policy.onnx");
+    assert.equal(onnx.state.time, 0);
+    assert.equal(runtime.sessions.get(onnx.id).files.metadata, undefined);
+    await runtime.call("owner", "release", { id: pt.id });
+    assert.ok((await runtime.call("owner", "advance", { id: onnx.id, seconds: 2 })).latestDecision);
+    const fixed = await runtime.call("owner", "create", { sourceId: onnx.id });
+    assert.equal(fixed.policyFile, null);
+    assert.equal(fixed.policy, null);
+    assert.deepEqual(fixed.settings, original.settings);
+  } finally {
+    await runtime.close();
+  }
+});
 for (const extension of ["pt", "onnx"])
   test(
     `fresh Native trainer ${extension}: 36 raw inputs, current camera clocks, inference, wrapped metadata and reset`,

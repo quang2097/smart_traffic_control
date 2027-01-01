@@ -113,7 +113,17 @@ The board continues polling while it cycles. Serial Monitor prints `Queue online
 
 ## Prepare the AI model
 
-The packaged scenario includes matching PNG, network and fixed timing files with SHA-256 integrity checks. It is version **1.0.0**, from Native revision `9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb`. No test policy is presented as a trained demonstration. Without an approved model, **Nạp ví dụ** runs **Chu kỳ cố định** and says so. Trusted compatible policies can also be imported under advanced setup.
+### Try a model without a .traffic file
+
+1. Sign in as an administrator and open **Mô phỏng giao thông → Nạp mô hình AI**. Under **Bản đồ cho mô hình**, choose the sample with four groups and eight cameras or the one with two groups and four cameras. The two-group sample uses the submodule's `simulation_4_way_2_lane` map with groups `0,1,0,1` in signal ID order. With a run open, the default is **Bản đồ hiện tại** to reuse its map, road network, signal plan and scenario settings.
+2. Choose a trusted TorchScript (`.pt`, `.pth`) or ONNX (`.onnx`) traffic signal policy up to 100 MB. The submodule's `weight/traffic_policy.pt` works on the sample intersection. Choose the matching `model_meta.json` if the export needs a separate contract. The model runs on the selected simulation host. Vehicle classifiers and raw training checkpoints cannot control the lights.
+3. Select **Áp dụng mô hình**, then **Phát**. Check the filename under **Điều khiển đang hoạt động** and watch the AI decisions. **Dùng chu kỳ cố định** restores the original signal timings.
+
+Changing controllers starts a new run at zero. Export results first if you need them, and reconnect any linked ESP32 after the change. If the model fails validation, the previous run is retained. To use another intersection, load its configuration or advanced map files first. You can uncheck the embedded model when importing a `.traffic` file.
+
+### Configure the default example
+
+The packaged scenario includes matching PNG, network and fixed timing files with SHA-256 integrity checks. It is version **1.0.0**, from Native revision `9387d70fd0029dbc5ba3d0727c7a45ad190dd1fb`. Without an approved model, **Chạy kịch bản mẫu** runs **Chu kỳ cố định**. Loading a model for one run leaves this default unchanged.
 
 For a prepared AI installation, set `TRAFFIC_DEMO_POLICY_MANIFEST` in `Web/backend/.env` to an absolute path to an approved record:
 

@@ -4,6 +4,18 @@ const { loadExample } = require('../runtime/demo-scenario.cjs');
 const { SimulationRuntime } = require('../runtime/runtime.cjs');
 const { readFileSync, existsSync } = require('node:fs');
 const path = require('node:path');
+test('two-group example loads four cameras in training order without a bundled model', async () => {
+  const {twoGroupInput} = await loadExample('');
+  assert.ok(twoGroupInput, 'Expected simulation_4_way_2_lane in the submodule');
+  assert.equal(twoGroupInput.policy, undefined);
+  const runtime = new SimulationRuntime();
+  try {
+    const run = await runtime.call('demo-test', 'create', twoGroupInput);
+    assert.equal(run.state.group_count, 2);
+    assert.deepEqual(run.state.cameraLayout, [[1,0],[2,1],[3,0],[4,1]]);
+    assert.equal(run.settings.scale, 0.08);
+  } finally { await runtime.close(); }
+});
 test('packaged example loads without submodule file picking, proves offered demand, and resets cleanly', async () => {
   const example = await loadExample('');
   assert.equal(example.scenario.version, '1.0.0'); assert.equal(example.input.policy, undefined);

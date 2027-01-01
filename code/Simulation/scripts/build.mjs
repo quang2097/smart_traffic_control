@@ -21,14 +21,19 @@ copyFileSync(binary,join(dist,executable));
 const loader = readFileSync(join(source,'scripts/rl_policy_worker.py'),'utf8');
 const rewardImport = 'from export_notebook_weights import training_reward_profile';
 if(loader.split(rewardImport).length!==2)throw new Error('Policy loader changed; review the deployment reward validation adapter.');
-const stagedLoader=loader.replace(rewardImport,'from deployment_reward_profile import training_reward_profile');
+// The updated training notebook clamps elapsed times inside the exported graph.
+// Native still sends the raw signed timers to the graph and its action mask.
+const signedTimers = "self.config.get('input_preprocessing')!='signed_timers_v1'";
+if(loader.split(signedTimers).length!==2)throw new Error('Policy loader changed; review the late-selection timer contracts.');
+const stagedLoader=loader
+  .replace(rewardImport,'from deployment_reward_profile import training_reward_profile')
+  .replace(signedTimers, "self.config.get('input_preprocessing') not in ('signed_timers_v1', 'clamped_signed_timers_v1')");
 writeFileSync(join(dist,'rl_policy_worker.py'),stagedLoader);
 // The upstream loader now imports camera/contract/export helpers. Keep its
 // Python module set together so packaged apps do not need the source checkout.
 mkdirSync(join(dist,'policy'),{recursive:true});
 for(const file of readdirSync(join(source,'scripts')).filter(file=>file.endsWith('.py')))copyFileSync(join(source,'scripts',file),join(dist,'policy',file));
-// Keep the trained graph and all upstream compatibility checks. Only the stale
-// reward-scale validator is replaced; scales are recorded model parameters.
+// Both entry points use the same reward and timer contract checks.
 writeFileSync(join(dist,'policy/rl_policy_worker.py'),stagedLoader);
 for(const directory of [dist,join(dist,'policy')])copyFileSync(join(root,'runtime/deployment_reward_profile.py'),join(directory,'deployment_reward_profile.py'));
 copyFileSync(join(root,'runtime/policy_bridge.py'),join(dist,'policy_bridge.py'));

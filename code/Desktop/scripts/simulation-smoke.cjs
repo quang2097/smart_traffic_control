@@ -267,13 +267,24 @@ app.whenReady().then(async () => {
         files: [file],
       });
     }
-    const fixture = resolve(
-      __dirname,
-      "../../../submodule/Traffic_Simulation/Map",
-    );
-    await choose("#sim-map", join(fixture, "4_Lanes.png"));
-    await choose("#sim-nodes", join(fixture, "4_Lanes.nodes"));
-    await choose("#sim-signals", join(fixture, "4_Lanes.nodes.signals"));
+    // No scenario has been selected. A policy alone should load the sample map.
+    await evaluate(`document.querySelector('#sim-model-open').click()`);
+    await choose("#sim-model-file", resolve(__dirname, "../../Simulation/.runtime/native/traffic_policy.onnx"));
+    await evaluate(`document.querySelector('#sim-model-load').click()`);
+    await wait(`document.querySelector('#demo-controller').textContent.includes('traffic_policy.onnx') && !document.querySelector('#sim-model-fixed').disabled`);
+    assert.equal(await evaluate(`document.querySelector('#sim-cameras').rows.length`), 8);
+    await evaluate(`document.querySelector('#sim-model-fixed').click()`);
+    await wait(`document.querySelector('#demo-controller').textContent.includes('Chu kỳ cố định') && document.querySelector('#sim-model-fixed').hidden`);
+    await evaluate(`document.querySelector('#sim-release').click();document.querySelector('dialog[open] .danger').click()`);
+    await wait(`document.querySelector('#sim-play').disabled && !document.querySelector('#sim-metrics').children.length`);
+    await evaluate(`document.querySelector('#sim-model-open').click()`);
+    const chooseScenario = async () => {
+      const fixture = resolve(__dirname, "../../Simulation/scenarios/four-way");
+      await choose("#sim-map", join(fixture, "map.png"));
+      await choose("#sim-nodes", join(fixture, "network.nodes"));
+      await choose("#sim-signals", join(fixture, "network.signals"));
+    };
+    await chooseScenario();
     await evaluate(
       `document.querySelector('#sim-controller').value='policy';document.querySelector('#sim-controller').dispatchEvent(new Event('change'))`,
     );
@@ -559,9 +570,7 @@ app.whenReady().then(async () => {
       await evaluate(
         `document.querySelector('#sim-token').value=${JSON.stringify(companion.token)}`,
       );
-    await choose("#sim-map", join(fixture, "4_Lanes.png"));
-    await choose("#sim-nodes", join(fixture, "4_Lanes.nodes"));
-    await choose("#sim-signals", join(fixture, "4_Lanes.nodes.signals"));
+    await chooseScenario();
     await loadAgain();
     if (!web) {
       await evaluate(`window.desktopTraffic.clearSession()`);
@@ -577,9 +586,7 @@ app.whenReady().then(async () => {
       await evaluate(
         `document.querySelector('[data-workspace=traffic-simulation]').click()`,
       );
-      await choose("#sim-map", join(fixture, "4_Lanes.png"));
-      await choose("#sim-nodes", join(fixture, "4_Lanes.nodes"));
-      await choose("#sim-signals", join(fixture, "4_Lanes.nodes.signals"));
+      await chooseScenario();
       await loadAgain();
     }
     await fetch(details.origin + "/test/revoke-session", { method: "POST" });
