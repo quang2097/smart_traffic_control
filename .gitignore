@@ -1,4 +1,5 @@
 # IDE & AI Tool folders
+/AGENT_CONTEXT.md
 .agents/
 .claude/
 .windsurf/

@@ -258,10 +258,10 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-describedby", "sim-keyboard-help");
   canvas.textContent =
-    "Bản đồ mô phỏng. Dùng bảng kiểm tra đối tượng bên dưới để đọc trạng thái.";
+    "Bản đồ mô phỏng giao thông.";
   host.insertAdjacentHTML(
     "beforeend",
-    `<p id="sim-keyboard-help" class="muted">Bàn phím trên bản đồ: phím mũi tên để di chuyển, + / − để thu phóng, Home để vừa khung. Kiểm tra đối tượng bằng các trường bên dưới.</p><details><summary>Kiểm tra nút, đèn và phương tiện bằng văn bản</summary><div class="sim-toolbar"><label>Loại đối tượng<select id="sim-entity-kind"><option value="signals">Tín hiệu</option><option value="nodes">Nút mạng</option><option value="vehicles">Phương tiện</option></select></label><label>Số thứ tự<input id="sim-entity-index" type="number" min="1" value="1" step="1"></label><button type="button" id="sim-entity-prev">Đối tượng trước</button><button type="button" id="sim-entity-next">Đối tượng sau</button></div><p id="sim-entities"></p></details>`,
+    `<p id="sim-keyboard-help" class="muted">Bàn phím trên bản đồ: phím mũi tên để di chuyển, + / − để thu phóng, Home để vừa khung.</p>`,
   );
   let run: Run | undefined,
     disposed = false,
@@ -370,12 +370,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
       if (hoverSource === 'panel') setHoveredGroup(null, null);
     }
   });
-  host.insertAdjacentHTML('beforeend', '<details class="sim-inspector"><summary>Thông tin kỹ thuật & mã lần chạy</summary><p id="sim-run-details">Chưa có lần chạy.</p><button type="button" id="sim-copy-run">Sao chép mã lần chạy</button></details>');
-  el('sim-copy-run').onclick = async () => {
-    if (!run) return;
-    try { await navigator.clipboard.writeText(run.id); report('Đã sao chép mã lần chạy.'); }
-    catch { report('Mã lần chạy: ' + run.id); }
-  };
   const comparison = mountComparison(host, { call, run: () => run, server: () => serverMode, onBusyChange: controls });
   el<HTMLSelectElement>("sim-compute").onchange = () => {
     serverMode = el<HTMLSelectElement>("sim-compute").value === "server";
@@ -426,8 +420,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     el("sim-groups").replaceChildren();
     el("sim-cameras").replaceChildren();
     el("sim-camera-measurements").hidden = true;
-    el("sim-entities").replaceChildren();
-    el('sim-run-details').textContent = 'Chưa có lần chạy.';
     draw();
     controls();
   }
@@ -663,8 +655,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     const s = run.state;
     el("sim-empty").hidden = true;
     el('sim-preview').hidden = true;
-    el('sim-run-details').textContent = `Mã: ${run.id} · ${run.controller} · ${run.policy || 'Không nạp mô hình'} · hạt giống ${run.settings.seed}`;
-    if (run.policy && s.nativeRewardProfile) el('sim-run-details').textContent += ` · Reward ${s.nativeRewardProfile.reward_version}${s.nativeRewardProfile.max_wait_scale_s === undefined ? '' : ` · thang chờ ${s.nativeRewardProfile.max_wait_scale_s}s`} · phạt chuyển pha ${s.nativeRewardProfile.switch_penalty}`;
     el('sim-scenario-summary').textContent = `Thiết lập nâng cao · ${serverMode ? 'Máy chủ' : 'Máy tính này'} · ${run.policy ? 'Mô hình AI' : 'Chu kỳ cố định'}`;
     el("sim-metrics").innerHTML = [
       ["Thời gian mô phỏng", s.time.toFixed(1) + 's'],
@@ -698,7 +688,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
           `<tr><th scope="row">${camera.signalId}</th><td data-label="Nhóm">${camera.group + 1}</td><td data-label="Hàng chờ">${["Không có", "Ngắn", "Vừa", "Dài"][camera.queueCode]}</td><td data-label="Giữ trạng thái">${camera.queueAge.toFixed(1)}s</td><td data-label="Đổi trạng thái lúc">${camera.queueChangedAt.toFixed(1)}s</td></tr>`,
       )
       .join("");
-    inspect();
     insights.update(); comparison.update();
     syncHoverCards();
     draw();
@@ -1188,47 +1177,6 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     event.preventDefault();
     draw();
   };
-  function inspect() {
-    if (!run) {
-      el("sim-entities").textContent = "Chưa có mô phỏng.";
-      return;
-    }
-    const kind = el<HTMLSelectElement>("sim-entity-kind").value as
-      "signals" | "nodes" | "vehicles";
-    const items = run.state[kind],
-      field = el<HTMLInputElement>("sim-entity-index");
-    const index = Math.max(
-      0,
-      Math.min(items.length - 1, Math.trunc(Number(field.value) || 1) - 1),
-    );
-    field.max = String(Math.max(1, items.length));
-    field.value = String(index + 1);
-    const item = items[index],
-      point = (x: number, y: number) =>
-        `x=${x.toFixed(1)}m, y=${y.toFixed(1)}m`;
-    el("sim-entities").textContent = !item
-      ? "Không có đối tượng."
-      : `${index + 1} / ${items.length} · ` +
-        (kind === "signals"
-          ? `Đèn ID ${item[0]} · nhóm ${item[6] + 1} · ${["Đỏ", "Vàng", "Xanh"][item[5]]} · ${point(item[1], item[2])} đến ${point(item[3], item[4])}`
-          : kind === "nodes"
-            ? `Nút ${index} · ${point(item[0], item[1])} · sinh xe: ${item[2] ? "có" : "không"} · đích: ${item[3] ? "có" : "không"}`
-            : `Xe ID ${item[0]} · ${point(item[1], item[2])} · tốc độ ${item[7].toFixed(1)}m/s`);
-  }
-  el("sim-entity-kind").onchange = () => {
-    el<HTMLInputElement>("sim-entity-index").value = "1";
-    inspect();
-  };
-  el("sim-entity-index").oninput = inspect;
-  for (const [id, step] of [
-    ["sim-entity-prev", -1],
-    ["sim-entity-next", 1],
-  ] as const)
-    el(id).onclick = () => {
-      const field = el<HTMLInputElement>("sim-entity-index");
-      field.value = String(Number(field.value) + step);
-      inspect();
-    };
   let lastInspect = 0;
   const timer = setInterval(() => {
     const now = performance.now(),
