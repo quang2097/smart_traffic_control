@@ -3,6 +3,16 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { validateRequest, assetPath, validateCameraMediaPath } = require('./policy.cjs');
 
+test('account management exposes only the explicit admin operations', () => {
+  const base = 'http://localhost:3000';
+  assert.ok(validateRequest(base, '/api/auth/users'));
+  for (const action of ['lock', 'unlock', 'delete']) {
+    assert.ok(validateRequest(base, `/api/auth/users/abcd-1234/${action}`, {}));
+  }
+  assert.throws(() => validateRequest(base, '/api/auth/users/abcd-1234/promote', {}));
+  assert.throws(() => validateRequest(base, '/api/auth/users/../../delete', {}));
+});
+
 test('simulation configuration selection uses a read-only list and a bounded ID request', () => {
   const base = 'http://localhost:3000';
   const list = '/api/simulation/configurations', load = '/api/simulation/configuration';

@@ -9,6 +9,7 @@ import pg from '../Web/backend/node_modules/pg/lib/index.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const backend = join(root, 'Web/backend');
 const adminOnly = process.argv.includes('--admin-only');
+const accountsOnly = process.argv.includes('--accounts-only');
 const name = 'codex-wokwi-test-' + randomUUID();
 const env = { ...process.env, NODE_ENV: 'development', APP_URL: 'http://localhost:5173', TRAFFIC_DEMO_POLICY_MANIFEST: '' };
 delete env.PGOPTIONS;
@@ -51,7 +52,10 @@ try {
   const ready = await pool.query("SELECT to_regclass('embedded_simulation_links') IS NOT NULL AS ready");
   if (!ready.rows[0].ready) throw new Error('Wokwi links table was not initialized.');
   console.log('PASS database setup: fresh database, repeated setup and normal start hook.');
-  if (adminOnly) {
+  if (accountsOnly) {
+    await run(process.execPath, ['--import', 'tsx', '--test', 'src/accounts.integration.ts'], backend);
+    console.log('PASS isolated administrator account management.');
+  } else if (adminOnly) {
     await run(process.execPath, ['--import', 'tsx', '--test', 'src/startup-admin.integration.ts'], backend);
     console.log('PASS isolated startup administrator provisioning and login.');
   } else {

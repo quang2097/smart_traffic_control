@@ -1,3 +1,4 @@
+import { accountsRouter } from "./accounts.js";
 import { embeddedRouter } from "./embedded.js";
 import { simulationRouter, simulationHealth } from './simulation.js';
 import { demoRouter } from "./demo.js";
@@ -491,6 +492,7 @@ app.post("/api/auth/reset-password", limiter, async (req, res) => {
     client.release();
   }
 });
+app.use('/api/auth', accountsRouter(sessionToken));
 app.use('/api/auth', recoveryRouter(sessionToken));
 app.use("/api/traffic", trafficRouter(sessionToken));
 app.use("/api/embedded", embeddedRouter(sessionToken));

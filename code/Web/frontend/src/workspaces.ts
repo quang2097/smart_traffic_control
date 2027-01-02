@@ -1,3 +1,4 @@
+import { mountAccounts } from './accounts';
 import { enhanceFilePickers } from './file-picker';
 import { mountAiDemo } from './ai-demo';
 import { mountDashboard } from './traffic';
@@ -105,6 +106,7 @@ export function mountWorkspaces(root: HTMLElement, user: User, api: Api) {
     current = id;
     if (!mounted.has(id)) {
       const host = root.querySelector<HTMLElement>(`#${id}`)!;
+      if (id === 'admin-workspace') cleanups.push(mountAccounts(host, user, api));
       if (id === 'system-overview') cleanups.push(mountOverview(host, user.role, api));
       if (id === 'traffic-dashboard') mountDashboard(host, user.role, api);
       if (id === 'intersection-management') mountDashboard(host, user.role, api, 'management');
