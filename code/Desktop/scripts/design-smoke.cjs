@@ -6,11 +6,13 @@ const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } = requ
 const { join, resolve, extname } = require('node:path');
 const { tmpdir } = require('node:os');
 const assert = require('node:assert/strict');
+const { accountFixture, checkClientParity } = require('../../scripts/client-parity-checks.cjs');
 const web = process.argv.includes('--web-design-test');
 const temporary = mkdtempSync(join(tmpdir(), 'traffic-design-'));
 app.setPath('userData', temporary);
 let signedIn = false, offline = false, window, server, origin;
 const user = { id: '00000000-0000-4000-8000-000000000001', name: 'Điều phối viên', email: 'fixture@example.com', role: 'admin' };
+const accounts = accountFixture(user);
 const intersection = { id: '00000000-0000-4000-8000-000000000002', name: 'Nguyễn Huệ – Lê Lợi', location: 'Quận 1 · Dữ liệu kiểm thử', mode: 'automatic', version: 1, north_south_green: 35, east_west_green: 30, yellow: 4, all_red: 3, signals: { northSouth: 'green', eastWest: 'red', remaining: 18 } };
 const device = { id: '00000000-0000-4000-8000-000000000003', name: 'ESP32 thử nghiệm', intersection_name: intersection.name, enabled: true, online: false, last_seen: null, reported: null, nextRedAxis: 'north_south', controller_mode: 'simulation_mirror', simulation_link: null, commands: [] };
 const created = new Promise(resolve => app.once('browser-window-created', (_event, instance) => resolve(instance)));
@@ -27,6 +29,7 @@ server = createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json');
   const json = (data, code = 200) => { res.statusCode = code; res.end(JSON.stringify(data)); };
   if (offline) { json({ message: 'Máy chủ thử nghiệm ngoại tuyến' }, 503); return; }
+  if (accounts.handle(req, res)) return;
   if (req.url === '/api/auth/me') return json({ user }, signedIn ? 200 : 401);
   if (req.url === '/api/auth/login') { signedIn = true; return json({ user }); }
   if (req.url === '/api/auth/logout') { signedIn = false; res.statusCode = 204; return res.end(); }
@@ -136,6 +139,15 @@ app.whenReady().then(async () => {
       }
     }
     window.webContents.setZoomFactor(1);
+    for (const width of [390, 1360]) {
+      window.setContentSize(width, 900);
+      // Reset only synthetic fixture state between viewport checks.
+      const fixture = accountFixture(user);
+      accounts.users.splice(0, accounts.users.length, ...fixture.users);
+      accounts.mutations.length = 0;
+      await evaluate(`document.querySelector('[data-route=administration]').click();document.querySelector('#accounts-refresh')?.click()`);
+      await checkClientParity(evaluate, wait, accounts, name => capture(`${name}-${width}`));
+    }
     await evaluate(`document.querySelector('[data-route=intersections]').click();document.querySelector('[data-configure]').closest('details').open=true;const field=document.querySelector('[name=north_south_green]');field.value='45';field.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#management-refresh-traffic').click()`);
     await wait(`document.querySelector('.timing-preview').dataset.dirty==='true'`);
     assert.equal(await evaluate(`document.querySelector('[name=north_south_green]').value`), '45');
@@ -156,8 +168,8 @@ app.whenReady().then(async () => {
     if (!web) {
       await evaluate(`document.querySelector('[data-route=simulation]').click()`);
       window.webContents.debugger.attach('1.3');
-      const directory=resolve(__dirname,'../../../submodule/Traffic_Simulation/Map');
-      for(const [selector,name] of [['#sim-map','4_Lanes.png'],['#sim-nodes','4_Lanes.nodes'],['#sim-signals','4_Lanes.nodes.signals']]) {
+      const directory=resolve(__dirname,'../../Simulation/scenarios/four-way');
+      for(const [selector,name] of [['#sim-map','map.png'],['#sim-nodes','network.nodes'],['#sim-signals','network.signals']]) {
         const {root}=await window.webContents.debugger.sendCommand('DOM.getDocument');
         const {nodeId}=await window.webContents.debugger.sendCommand('DOM.querySelector',{nodeId:root.nodeId,selector});
         await window.webContents.debugger.sendCommand('DOM.setFileInputFiles',{nodeId,files:[join(directory,name)]});
@@ -195,7 +207,7 @@ app.whenReady().then(async () => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
       const saved = await evaluate(`window.desktopTraffic.saveFile('traffic-demo.json','e30=')`); assert.equal(saved.saved, true); assert.equal(readFileSync(destination, 'utf8'), '{}');
     }
-    console.log(`PASS ${web ? 'browser' : 'native desktop'}: auth and eight management pages at 320/390/600/768/1024/1360, touch targets, 200/400% zoom, first signal, drafts, history, theme, offline state${web ? '' : ', actual C++ load/step/reset/release, candidate probe and save/cancel'}`);
+    console.log(`PASS ${web ? 'browser' : 'native desktop'}: account lock/unlock/delete, confirmation/cancel/retry, trimmed simulation, auth and eight management pages at 320/390/600/768/1024/1360, touch targets, 200/400% zoom, first signal, drafts, history, theme, offline state${web ? '' : ', actual C++ load/step/reset/release, candidate probe and save/cancel'}`);
   } catch (error) {
     console.error(error);
     if (window && !window.isDestroyed()) {

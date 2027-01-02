@@ -58,6 +58,8 @@ Frontend request-policy tests and desktop bridge tests reserve enough time for t
 
 ## Administrator account management
 
+Native parity checks share `scripts/client-parity-checks.cjs`: Desktop `npm run test:design` uses Electron native IPC and browser fetch; Android `npm run test:smoke` uses an installed debug APK and native HTTP. Both use disposable in-memory fixtures and cover lock/unlock/delete, exact-email confirmation, cancellation, retry after server errors, responsive account layouts, and the simplified simulation screen. Backend authorization and token revocation remain covered separately by the PostgreSQL integration suite.
+
 Run `node scripts/test-wokwi.mjs --accounts-only` from `code/` for a disposable Docker PostgreSQL test. This checks admin-only listing and mutations, self-protection, invalid targets, origin rejection, lock/login behavior, session and recovery-token revocation, unlock with a fresh login, email-confirmed deletion, and competing administrators leaving an active admin. It does not use the configured project database.
 
 In **Quản lý → Tài khoản & truy cập**, use the account list to lock or unlock another account. Deletion requires typing the exact email in the confirmation dialog. Lock and deletion revoke login sessions; unlock requires a fresh login. Self-lock and self-deletion are blocked server-side. Operational history keeps existing database retention rules; deleting an account does not delete intersections or registered devices. These controls do not stop already running simulations or revoke device credentials.

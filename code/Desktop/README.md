@@ -4,6 +4,10 @@
 
 Electron application using the shared web interface and the existing backend. See the [client setup and connection guide](../README.md).
 
+The current web workspaces, account lock/unlock/delete controls and simplified traffic simulation are also bundled here. Wide windows use a sidebar and inline account actions; narrow windows use the navigation drawer and stacked account cards. Confirmations use keyboard-accessible in-app dialogs, including email confirmation for deletion. The native workspace menu matches the web navigation. Build with `npm run build:ui` after shared UI changes; an installed app needs a newly packaged build.
+
+`npm run test:design` checks both the real Electron cookie/IPC transport and browser fetch with disposable account fixtures: lock/unlock/delete, cancellation, retry after failure, layout at 390 and 1360 pixels, and removal of the advanced simulation panels. It also checks all workspaces at 320–1360 pixels, zoom and the bundled Native scenario. Screenshots are saved in `release/screenshots`.
+
 Install dependencies in `Web/frontend` and `Desktop`, then run `npm start` here. Run `npm run dist` for the Windows installer or `npm run pack` for the unpacked app. Use the app's connection panel to choose `http://localhost:3000`, a LAN backend, or an HTTPS tunnel.
 
 The Hanoi camera viewer supports road/camera selection, labelled demo images, HTTP snapshots and continuous MJPEG using native session cookies. Stop and backgrounding clear the view; reconnect to resume. See [camera source setup](../Web/CAMERAS.md). `npm run test:camera-native` exercises the real native app against a disposable backend fixture.

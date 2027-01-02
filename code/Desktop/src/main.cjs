@@ -247,7 +247,16 @@ app.whenReady().then(() => {
       window = null;
     });
   };
-  const workspaceMenu = [['Giám sát', 'monitor'], ['Camera', 'cameras'], ['Video & AI', 'ai'], ['Mô phỏng bản đồ', 'simulation'], ['Thiết bị', 'devices'], ['Quản trị', 'administration']].map(([label, route], index) => ({ label, accelerator: `Alt+${index + 1}`, click: () => { if (window) void window.webContents.executeJavaScript(`if (document.querySelector('.app-shell')) location.hash = '#${route}'`); } }));
+  // Match the web workspaces. Renderer navigation owns role checks, history,
+  // and Alt+number shortcuts so menu accelerators cannot select another page.
+  const workspaceMenu = [
+    ['Tổng quan', 'overview'], ['Giám sát tín hiệu', 'monitor'],
+    ['Nút giao & chu kỳ', 'intersections'], ['Bộ điều khiển ESP32', 'devices'],
+    ['Tài khoản & truy cập', 'administration'], ['Mô phỏng giao thông', 'simulation'],
+    ['Phân tích video', 'ai'], ['Cài đặt', 'settings'],
+  ].map(([label, route]) => ({ label, click: () => {
+    if (window) void window.webContents.executeJavaScript(`document.querySelector('[data-route="${route}"]')?.click()`);
+  } }));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Smart Traffic', submenu: [{ role: 'quit', label: 'Thoát' }] },
     { label: 'Chỉnh sửa', submenu: [{ role: 'undo', label: 'Hoàn tác' }, { role: 'redo', label: 'Làm lại' }, { type: 'separator' }, { role: 'cut', label: 'Cắt' }, { role: 'copy', label: 'Sao chép' }, { role: 'paste', label: 'Dán' }, { role: 'selectAll', label: 'Chọn tất cả' }] },

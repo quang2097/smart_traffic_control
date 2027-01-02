@@ -150,6 +150,10 @@
   .demo-entry > p { font-size: .8125rem; }
   .demo-comparison { padding: 1rem; }
   .demo-comparison .sim-toolbar label { flex-wrap: wrap; }
+  .demo-comparison .sim-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .demo-comparison .sim-toolbar label { display: grid !important; gap: .35rem; }
+  .demo-comparison .sim-toolbar :is(select, button) { width: 100%; min-height: 44px; margin: 0; }
+  .sim-viewer > .sim-toolbar:first-child > button { flex: 1 1 calc(50% - .6rem); }
   .app-shell .workspace-nav button[data-route=simulation], .app-shell .workspace-nav button[data-route=devices] { display: flex; }
   .app-shell .workspace-nav button[data-route=cameras], .app-shell .workspace-nav button[data-route=ai] { display: none; }
   .app-shell .workspace-nav.is-expanded button { display: flex; }

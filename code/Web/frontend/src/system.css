@@ -251,6 +251,38 @@
 .account-create { max-width: 720px; }
 .account-create form > label { display: block; margin-top: 1rem; }
 .account-create .settings-actions { margin-top: 1.5rem; }
+.account-management { margin-top: 1.5rem; min-width: 0; }
+.account-list-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 1rem; }
+.account-list-heading > div { flex: 1 1 20rem; min-width: 0; }
+.account-list-heading p, #accounts-status { font-size: .875rem; color: var(--muted); }
+.account-list-heading button { flex-shrink: 0; }
+.account-list { display: grid; gap: .75rem; }
+.account-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.account-row-info { min-width: 0; }
+.account-row h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.account-row p { margin: .2rem 0; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+.account-row .status-pill { display: inline-flex; margin-top: .5rem; }
+.account-row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.account-row-actions button { min-height: 44px; margin: 0; }
+.account-dialog { box-sizing: border-box; width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.account-dialog h2, .account-dialog p { overflow-wrap: anywhere; }
+.account-dialog h2 { margin-top: 0; font-size: 1.25rem; }
+.account-dialog label { display: block; margin: 1rem 0 .4rem; font-size: .875rem; }
+.account-dialog input { box-sizing: border-box; width: 100%; min-height: 48px; }
+.account-dialog .settings-actions { justify-content: flex-end; margin-top: 1.25rem; }
+.account-dialog .settings-actions button { margin: 0; }
+@media (max-width: 599px) {
+  .account-management { margin-top: 1rem; }
+  .account-list-heading > button { width: 100%; }
+  .account-row { grid-template-columns: minmax(0, 1fr); gap: .75rem; padding: .875rem; }
+  .account-row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-row-actions button { padding-inline: .5rem; }
+  .account-dialog { padding: 1rem; max-height: calc(100dvh - 2rem - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+  .account-dialog .settings-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-dialog .settings-actions button { width: 100%; }
+}
+.android-client .workspace-content { padding-left: max(1rem, var(--safe-area-inset-left, env(safe-area-inset-left, 0px))); padding-right: max(1rem, var(--safe-area-inset-right, env(safe-area-inset-right, 0px))); padding-bottom: max(1rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+.android-client .app-shell .app-bar { padding-left: max(1rem, var(--safe-area-inset-left, env(safe-area-inset-left, 0px))); padding-right: max(1rem, var(--safe-area-inset-right, env(safe-area-inset-right, 0px))); }
 .traffic-source-note { background: var(--surface-soft); color: var(--muted); border: 1px solid var(--border); }
 .traffic-source-note a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .intersection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-top: .85rem; grid-column: 1/-1; }

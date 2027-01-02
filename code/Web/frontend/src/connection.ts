@@ -86,6 +86,7 @@ async function rawRequest(path: string, body?: unknown): Promise<Result> {
 export function mountConnection() {
   if (!nativeClient) return;
   document.body.classList.add('native-client');
+  document.body.classList.add(androidClient ? 'android-client' : 'desktop-client');
   const panel = document.createElement('details');
   panel.className = 'connection-panel';
   panel.innerHTML = `<summary>Smart Traffic · ${window.desktopTraffic ? 'Desktop' : 'Android'} · Kết nối máy chủ</summary><form><label for="backend-url">Địa chỉ máy chủ</label><input id="backend-url" type="url" required autocomplete="url" placeholder="http://192.168.1.10:3000"><p>Máy tính: localhost:3000 · Giả lập Android: 10.0.2.2:3000 · Điện thoại: IP LAN của máy chủ. Có thể dùng địa chỉ HTTPS của tunnel sau này.</p><p class="local-warning">HTTP chỉ dành cho mạng phát triển tin cậy. Đổi máy chủ sẽ xóa phiên trên thiết bị và yêu cầu đăng nhập lại.</p><div class="connection-actions"><button type="button" id="test-backend">Kiểm tra kết nối</button><button type="submit">Lưu & kết nối lại</button></div><p role="status" aria-live="polite" id="connection-status"></p></form>`;

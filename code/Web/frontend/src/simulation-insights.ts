@@ -27,7 +27,9 @@ export function mountInsights(host: HTMLElement, context: {
     <button type="button" id="demo-unlink" hidden>Ngắt liên kết</button>
     <button type="button" id="demo-refresh">Kiểm tra thiết bị</button>
     <p id="demo-link-status" role="status" aria-live="polite"></p>`;
-  host.querySelector('.sim-toolbar')!.after(output);
+  // Keep the map first on phones; on wide screens ESP32 controls share the
+  // adjacent insights column instead of pushing the map below the fold.
+  panel.prepend(output);
   const el = <T extends HTMLElement = HTMLElement>(id: string) => host.querySelector<T>('#' + id)!;
   let devices: Device[] = [], busy = false, refreshing = false, disposed = false, mappingCount = 0;
   const events: { time: number; action: number; requested: number[]; groupCount: number }[] = [];
