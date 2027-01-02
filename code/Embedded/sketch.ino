@@ -118,7 +118,7 @@ void updateCountdownDisplays(uint32_t now) {
     uint32_t eastWestSeconds = 0;
 
     portENTER_CRITICAL(&controllerMux);
-    if (controllerMode == ControllerMode::Queue) {
+    if (controllerMode == ControllerMode::Queue && !fallback.mirroring(queueController)) {
         const auto& timer = fallback.output(queueController);
         northSouthSeconds =
             (timer.remainingForDirection(true, now) + 999U) / 1000U;
@@ -148,7 +148,7 @@ void configure(const String& line) {
     }
 
     portENTER_CRITICAL(&controllerMux);
-    bool idle = controllerMode == ControllerMode::Queue
+    bool idle = controllerMode == ControllerMode::Queue && !fallback.liveRequested()
         ? queueController.phase == Phase::Waiting && !queueController.active.id
         : mirrorController.deadline == 0;
     portEXIT_CRITICAL(&controllerMux);
@@ -385,14 +385,42 @@ bool acceptResponse(bool valid) {
     return true;
 }
 
+void applyMirrorSnapshot(JsonVariantConst snapshot, uint64_t requestedAt) {
+    if (snapshot.isNull()) {
+        portENTER_CRITICAL(&controllerMux);
+        mirrorController.fault();
+        portEXIT_CRITICAL(&controllerMux);
+        return;
+    }
+    JsonArrayConst phases = snapshot["phases"];
+    if (phases.size() != 4) { handleNetworkFault(); return; }
+    uint8_t values[4];
+    for (uint8_t i = 0; i < 4; ++i) {
+        if (!phases[i].is<uint8_t>()) { handleNetworkFault(); return; }
+        values[i] = phases[i];
+    }
+    const uint32_t sequence = snapshot["seq"] | 0;
+    const char* linkId = snapshot["linkId"] | "";
+    const uint32_t lease = snapshot["leaseMs"] | 0;
+    portENTER_CRITICAL(&controllerMux);
+    mirrorController.offer(linkId, sequence, values, lease, requestedAt);
+    mirrorController.tick(nowMs());
+    portEXIT_CRITICAL(&controllerMux);
+}
+
 void pollQueue(uint64_t now, uint64_t& lastPoll) {
-    if (now - lastPoll < 1000) return;
+    static uint32_t interval = 1000;
+    if (now - lastPoll < interval) return;
     lastPoll = now;
 
     StaticJsonDocument<1024> report;
     report["deviceId"] = deviceId;
     report["bootId"] = bootId;
+    report["liveCapable"] = true;
     portENTER_CRITICAL(&controllerMux);
+    const bool live = fallback.liveRequested();
+    const bool mirroring = fallback.mirroring(queueController);
+    const uint8_t ns = mirrorController.phases[0], ew = mirrorController.phases[1];
     const auto reportTime = static_cast<uint32_t>(nowMs());
     report["phase"] = phaseName(queueController.phase);
     report["completedId"] = queueController.completedId;
@@ -405,7 +433,11 @@ void pollQueue(uint64_t now, uint64_t& lastPoll) {
     const bool localRedNS = timer.active.redNorthSouth;
     const uint32_t localRemaining = timer.remaining(reportTime);
     portEXIT_CRITICAL(&controllerMux);
-    if (local) {
+    if (mirroring) {
+        JsonArray lamps = report.createNestedArray("livePhases");
+        lamps.add(ns);
+        lamps.add(ew);
+    } else if (local) {
         report["fallback"]["phase"] = phaseName(localPhase);
         report["fallback"]["redAxis"] = localRedNS ? "north_south" : "east_west";
         report["fallback"]["remainingMs"] = localRemaining;
@@ -425,12 +457,30 @@ void pollQueue(uint64_t now, uint64_t& lastPoll) {
 
     JsonVariantConst next = response["next"];
     const bool empty = next.isNull();
+    if (response.containsKey("live")) {
+        JsonVariantConst packet = response["live"];
+        if (!empty || packet["protocol"] != 2 || !packet.containsKey("snapshot")) {
+            handleNetworkFault();
+            return;
+        }
+        interval = 250;
+        portENTER_CRITICAL(&controllerMux);
+        fallback.requestLive();
+        portEXIT_CRITICAL(&controllerMux);
+        if (!live) Serial.println("Live simulation linked. Waiting for local clearance.");
+        // The first snapshot must have been requested after local clearance.
+        if (mirroring) applyMirrorSnapshot(packet["snapshot"], now);
+        return;
+    }
+    interval = 1000;
+    if (live) Serial.println("Live simulation disconnected. Returning to queue.");
     const char* axis = next["redAxis"] | "";
     const bool redNS = strcmp(axis, "north_south") == 0;
     const Command command(next["id"] | 0, redNS, next["redSeconds"] | 0,
                           next["yellowSeconds"] | 0, next["clearanceSeconds"] | 0);
     const uint64_t acceptedAt = nowMs();
     portENTER_CRITICAL(&controllerMux);
+    if (live) mirrorController.fault();
     fallback.accepted(acceptedAt, empty);
     const auto previousPending = queueController.pending.id;
     if (empty) {
@@ -481,27 +531,7 @@ void pollMirror(uint64_t now, uint64_t& lastPoll) {
     StaticJsonDocument<1024> response;
     if (!acceptResponse(!deserializeJson(response, responseBody) && response["protocol"] == 2)) return;
 
-    JsonVariant snapshot = response["snapshot"];
-    if (snapshot.isNull()) {
-        portENTER_CRITICAL(&controllerMux);
-        mirrorController.fault();
-        portEXIT_CRITICAL(&controllerMux);
-        return;
-    }
-
-    JsonArray snapshotPhases = snapshot["phases"];
-    if (snapshot["phases"].isNull() || snapshotPhases.size() != 4) {
-        handleNetworkFault();
-        return;
-    }
-    uint8_t nextPhases[4];
-    for (uint8_t i = 0; i < 4; ++i) nextPhases[i] = snapshotPhases[i];
-    uint32_t sequence = snapshot["seq"] | 0;
-    String linkId = snapshot["linkId"] | "";
-    uint32_t lease = snapshot["leaseMs"] | 0;
-    portENTER_CRITICAL(&controllerMux);
-    mirrorController.offer(linkId.c_str(), sequence, nextPhases, lease, now);
-    portEXIT_CRITICAL(&controllerMux);
+    applyMirrorSnapshot(response["snapshot"], now);
 }
 
 // Only the local VS Code build echoes incoming characters. Never print
@@ -687,8 +717,10 @@ void loop() {
     static uint32_t lastCountdownUpdate = 0;
 
     portENTER_CRITICAL(&controllerMux);
-    if (controllerMode == ControllerMode::Queue) {
+    if (controllerMode == ControllerMode::Queue)
         fallback.tick(queueController, clockMs);
+    const bool liveOutput = controllerMode == ControllerMode::Mirror || fallback.mirroring(queueController);
+    if (!liveOutput) {
         local = fallback.active();
         const auto& timer = fallback.output(queueController);
         if (timer.phase == Phase::Green)
@@ -721,8 +753,10 @@ void loop() {
             static_cast<unsigned long>(activeId),
             phases[0] == 2 || phases[1] == 2 ? "green" :
             phases[0] == 1 || phases[1] == 1 ? "yellow" : "all-red");
-        else Serial.printf("Mode=%s phase snapshot updated\n",
-            controllerMode == ControllerMode::Queue ? "queue" : "mirror");
+        else if (liveOutput) Serial.printf("Live simulation: NS=%s EW=%s\n",
+            phases[0] == 2 ? "green" : phases[0] == 1 ? "yellow" : "red",
+            phases[1] == 2 ? "green" : phases[1] == 1 ? "yellow" : "red");
+        else Serial.println("Mode=queue phase snapshot updated");
     }
     if (now - lastCountdownUpdate >= 100U) {
         updateCountdownDisplays(now);

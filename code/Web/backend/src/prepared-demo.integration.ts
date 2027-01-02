@@ -29,6 +29,7 @@ test('prepared website: one origin, protected example/template access, actual re
     const page = await call('/'); assert.equal(page.status, 200); assert.match(await page.text(), /id="app"/);
     const directives = page.headers.get('content-security-policy')?.split(/;\s*/);
     assert.ok(directives?.includes("media-src 'self' blob:"));
+    assert.ok(directives?.includes("connect-src 'self' http://127.0.0.1:8766/simulation/"));
     assert.ok(directives?.includes("default-src 'self'"));
     assert.equal((await call('/api/simulation/example')).status, 401);
     assert.equal((await call('/api/simulation/example', cookies[1])).status, 403);

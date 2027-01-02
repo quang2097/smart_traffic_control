@@ -148,15 +148,25 @@ export function mountSimulationFleet(
         linkId: previous.id,
       });
   }
-  async function linkRun(run: Run, deviceId: string, source: string) {
-    return fleetApi(`/api/embedded/devices/${deviceId}/link`, {
+  async function linkRun(run: Run, deviceId: string, source: string, mapping = groups(), queueLive = false) {
+    const result = await fleetApi(`/api/embedded/devices/${deviceId}/link`, {
       runId: run.id,
       source,
-      groups: groups(),
+      groups: mapping,
+      ...(queueLive ? { queueLive: true } : {}),
       ...(source === "client"
         ? { frame: frame(run.state), playing: context.playing() }
         : {}),
     });
+    if (source === 'client') {
+      if (disposed || context.run()?.id !== run.id) {
+        await fleetApi(`/api/embedded/devices/${deviceId}/unlink`, { linkId: result.link.id });
+        throw new Error('Mô phỏng cục bộ đã đóng.');
+      }
+      link = { deviceId, id: result.link.id, runId: run.id };
+      last = undefined;
+    }
+    return result;
   }
   panel.addEventListener("click", async (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
@@ -184,17 +194,11 @@ export function mountSimulationFleet(
         if (!run || run.state.done || devices.length !== 1)
           throw new Error("Nạp một mô phỏng đang hoạt động và chọn đúng một thiết bị.");
         await unlink();
-        const result = await linkRun(
+        await linkRun(
           run,
           devices[0].value,
           context.server() ? "server" : "client",
         );
-        if (!context.server())
-          link = {
-            deviceId: devices[0].value,
-            id: result.link.id,
-            runId: run.id,
-          };
         status("Đã liên kết. Wokwi theo pha Native khi mô phỏng đang phát.");
         await refresh();
       } else if (button.id === "fleet-deploy") {
@@ -292,6 +296,7 @@ export function mountSimulationFleet(
     last = run.state;
     lastPlaying = playing;
     publishBusy = true;
+    const publishing = link;
     void fleetApi(`/api/embedded/devices/${link.deviceId}/frame`, {
       linkId: link.id,
       runId: run.id,
@@ -299,6 +304,7 @@ export function mountSimulationFleet(
       playing,
     })
       .catch((error) => {
+        if (link !== publishing) return;
         status((error as Error).message);
         void unlink().catch(() => {});
       })
@@ -307,6 +313,15 @@ export function mountSimulationFleet(
       });
   }, 100);
   return {
+    connect: async (runId: string, deviceId: string, mapping: number[], queueLive: boolean) => {
+      const run = context.run();
+      if (disposed || !run || run.id !== runId || run.state.done) throw new Error('Lần chạy không còn hoạt động.');
+      await linkRun(run, deviceId, context.server() ? 'server' : 'client', mapping, queueLive);
+    },
+    disconnect: async (deviceId: string, linkId: string) => {
+      if (link?.id === linkId && link.deviceId === deviceId) return unlink();
+      await fleetApi(`/api/embedded/devices/${deviceId}/unlink`, { linkId });
+    },
     linked: () => Boolean(link),
     dispose: async () => {
       disposed = true;

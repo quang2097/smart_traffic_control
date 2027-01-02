@@ -1,4 +1,5 @@
 #include "../StrictController.h"
+#include "../MirrorController.h"
 #include <cassert>
 #include <cstdio>
 
@@ -116,7 +117,40 @@ static void takeCommandsAndResume() {
     }
 }
 
+static void liveHandoff() {
+    StrictController queue;
+    QueueFallback timer;
+    MirrorController mirror;
+    queue.begin();
+    timer.begin(0, true);
+    timer.accepted(0, true);
+    timer.tick(queue, 0);
+    timer.requestLive();
+    timer.tick(queue, 29000);
+    assert(!timer.mirroring(queue) && timer.output(queue).phase == Phase::Green);
+    timer.tick(queue, 30000);
+    assert(timer.output(queue).phase == Phase::Yellow);
+    timer.tick(queue, 33000);
+    assert(timer.output(queue).phase == Phase::Clearance);
+    timer.tick(queue, 35000);
+    assert(timer.mirroring(queue) && !timer.active());
+    const char* link = "00000000-0000-4000-8000-000000000001";
+    const uint8_t eastGreen[] = {0,2,0,0}, conflict[] = {2,2,0,0};
+    assert(mirror.offer(link,1,eastGreen,1000,35000) && mirror.phases[1] == 2);
+    mirror.tick(36000);
+    assert(mirror.phases[1] == 0);
+    assert(!mirror.offer(link,2,conflict,1000,36000));
+    timer.tick(queue, 60000);
+    assert(timer.mirroring(queue) && !timer.active());
+    timer.accepted(60000, true);
+    timer.tick(queue, 61999);
+    assert(!timer.mirroring(queue) && !timer.active());
+    timer.tick(queue, 62000);
+    assert(timer.active());
+}
+
 int main() {
+    liveHandoff();
     checkCycle(0);
     checkCycle(0xffffffffULL - 17000);
     reconnect(12200);

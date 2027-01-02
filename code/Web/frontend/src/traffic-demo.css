@@ -20,6 +20,24 @@
 .demo-live-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
 .demo-live-layout > *, .demo-insights > * { min-width: 0; }
 .demo-live-layout .sim-toolbar:first-child { margin-top: 0; }
+.sim-live-output {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem .8rem;
+  align-items: end;
+  margin: .75rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: .85rem;
+  background: var(--surface);
+}
+.sim-live-output label { display: grid; gap: .35rem; flex: 1 1 14rem; min-width: 0; }
+.sim-live-output select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.sim-live-output button { margin: 0; }
+.sim-live-output p { flex-basis: 100%; font-size: .875rem; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+.sim-live-output.is-live { border-color: #16a34a; }
+.sim-live-output.is-live p { color: var(--text); font-weight: 600; }
+.sim-live-output.is-live p::before { content: ''; display: inline-block; width: .6rem; height: .6rem; margin-right: .5rem; border-radius: 50%; background: #16a34a; }
 #traffic-simulation:not(.sim-has-run) .sim-viewer .sim-toolbar { display: none; }
 .demo-live-layout .sim-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .demo-insights { display: grid; gap: 1rem; }

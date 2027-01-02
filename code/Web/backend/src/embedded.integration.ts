@@ -25,7 +25,32 @@ test('ESP32 provisioning, scoped credentials, immutable queued commands, acknowl
     assert.deepEqual(devices.filter((d:any)=>d.intersection_id===intersectionId).map((d:any)=>d.id),[credential.deviceId]);
     assert.equal((await pool.query('SELECT token_hash FROM embedded_devices WHERE id=$1',[credential.deviceId])).rows[0].token_hash,digest(credential.token));
     const path=`/devices/${credential.deviceId}/queue`,firstRequest=randomUUID();
+    const liveReport = (extra = {}) => fetch(base + '/exchange', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + credential.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: credential.deviceId, bootId: 'a'.repeat(32), phase: 'waiting',
+        activeId: null, completedId: 0, remainingMs: 0, liveCapable: true, ...extra }),
+    });
+    const liveFrame = { group_count: 2, time: 10, done: false, observation: Array(28).fill(0) };
+    liveFrame.observation[4] = 2;
+    const liveIntent = { runId: randomUUID(), source: 'client', groups: [1,0], queueLive: true, playing: true, frame: liveFrame };
+    const target = `/devices/${credential.deviceId}`;
+    assert.equal((await call(target+'/link',cookies.admin,liveIntent)).status,409, 'require current firmware report');
+    assert.equal((await liveReport({livePhases:[2,2]})).status,400);
+    assert.equal((await liveReport()).status,200);
+    assert.equal((await call(target+'/link',cookies.admin,{...liveIntent,queueLive:false})).status,409);
+    const liveLink = await call(target+'/link',cookies.admin,liveIntent);
+    assert.equal(liveLink.status,201);
+    const liveId = (await liveLink.json()).link.id;
+    const output = await (await liveReport()).json();
+    assert.equal(output.next,null);
+    assert.deepEqual(output.live.snapshot.phases,[0,2,0,0]);
+    assert.equal((await call(path,cookies.admin,{redAxis:'north_south',redSeconds:10,requestId:randomUUID()})).status,409);
+    assert.equal((await call(target+'/frame',cookies.admin,{linkId:liveId,runId:liveIntent.runId,frame:liveFrame,playing:false})).status,200);
+    assert.equal((await (await liveReport({livePhases:[0,2]})).json()).live.snapshot,null);
+    assert.equal((await call(target+'/unlink',cookies.admin,{linkId:liveId})).status,200);
+    assert.equal((await (await liveReport()).json()).live,undefined);
     const first=await call(path,cookies.admin,{redAxis:'north_south',redSeconds:10,requestId:firstRequest});assert.equal(first.status,201);const a=(await first.json()).command;
+    assert.equal((await call(target+'/link',cookies.admin,liveIntent)).status,409, 'manual commands take priority');
     assert.equal((await call(path,cookies.admin,{redAxis:'north_south',redSeconds:10,requestId:firstRequest})).status,200);
     assert.equal((await call(path,cookies.admin,{redAxis:'north_south',redSeconds:180,requestId:firstRequest})).status,409);
     assert.equal((await call(path,cookies.admin,{redAxis:'north_south',redSeconds:20,requestId:randomUUID()})).status,409);

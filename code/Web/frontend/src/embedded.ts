@@ -59,7 +59,7 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
   host.innerHTML = `<details open><summary>ESP32 · Bộ điều khiển Wokwi</summary><p>Ở chế độ Hàng đợi, khi không có lệnh, ESP32 tự luân phiên hai hướng. Mỗi hướng xanh 30 giây, vàng 3 giây, sau đó cả hai hướng đỏ 2 giây. Lệnh mới bắt đầu sau khi kết thúc pha đỏ toàn phần. Khi hết lệnh, đèn tự quay lại chu kỳ mặc định. Nếu mất liên lạc 10 giây, mạch vẫn hoàn tất lệnh đang chạy rồi dùng chu kỳ mặc định.</p><p class="muted">Dữ liệu bên dưới do thiết bị báo cáo, không phải cảm biến xác nhận đèn. Đăng ký chế độ demo để liên kết một model simulation với một ESP32 trong không gian Mô phỏng. Demo có 4 nhóm đèn và dùng pha Native; mất nguồn mô phỏng sẽ giữ đỏ.</p><label for="embedded-server">Địa chỉ backend mà Wokwi truy cập được<input id="embedded-server" type="url" value="http://host.wokwi.internal:3000"></label><label for="embedded-ca">CA gốc cho HTTPS (để trống khi dùng bộ chứng chỉ tích hợp hoặc HTTP)<textarea id="embedded-ca" rows="2" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><form id="embedded-enroll"><label for="embedded-intersection">Nút giao<select id="embedded-intersection" name="intersectionId" required><option value="">Đang tải…</option></select></label><label for="embedded-name">Tên ESP32<input id="embedded-name" name="name" required maxlength="120" placeholder="ESP32 Wokwi 01"></label><button type="submit">Đăng ký ESP32</button></form><form id="embedded-system"><h3>Đăng ký hệ thống đèn mới · quản trị viên</h3><label>Tên hệ thống<input name="name" required maxlength="120"></label><label>Vị trí<input name="location" required maxlength="240"></label><label>Chế độ ESP32<select name="controllerMode"><option value="simulation_mirror">Mô phỏng Wokwi · theo pha mô phỏng</option><option value="queue">Hàng đợi timer cục bộ</option></select></label><button type="submit">Tạo nút giao và ESP32</button></form><div id="embedded-credentials" hidden><p>Thông tin kết nối chỉ hiện một lần. Dán JSON một dòng này vào Serial Monitor của ESP32 khi hai hướng đang đỏ. Không đưa token vào mã nguồn Wokwi.</p><textarea id="embedded-json" readonly rows="5" aria-label="Cấu hình Serial ESP32"></textarea></div><div class="dashboard-heading"><h3>Thiết bị & hàng đợi pha</h3><button type="button" id="embedded-refresh">Tải lại thiết bị</button></div><p id="embedded-message" role="status" aria-live="polite"></p><label>Tìm thiết bị<input id="embedded-search" type="search"></label><p id="embedded-count"></p><button type="button" id="embedded-prev">Trang trước</button><button type="button" id="embedded-next">Trang sau</button><div id="embedded-devices"></div></details>`;
   const outer = host.querySelector<HTMLDetailsElement>('details')!;
   const guide = document.createElement('details'); guide.className = 'wokwi-guide';
-  guide.innerHTML = `<summary>Hướng dẫn từng bước kết nối mạch ESP32 trên Wokwi (5 bước)</summary><ol><li><strong>Chọn mạng trước khi tạo cấu hình.</strong>Mở Đăng ký thiết bị và chọn đường kết nối.</li><li><strong>Chọn thiết bị.</strong> Dùng mã đã lưu cho ESP32 hiện có và cập nhật địa chỉ máy chủ và CA khi chuyển giữa ngrok và Cloudflare. Nếu mất mã, chọn “Tạo lại mã kết nối”. Với thiết bị mới, chọn chế độ Demo để liên kết mô phỏng hoặc Hàng đợi để chạy lệnh cục bộ.</li><li><a href="https://wokwi.com/projects/new/esp32" target="_blank" rel="noopener noreferrer">Mở dự án ESP32 trên Wokwi</a>. Dùng các tệp được duy trì cùng phiên bản ứng dụng:<div id="embedded-template-files">${['sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].map(name => `<button type="button" data-template="${name}">Tải ${name}</button>`).join('')}</div></li><li>Dán cấu hình JSON trên một dòng vào Serial Monitor (115200 baud) rồi nhấn Enter. Sau khi khởi động lại, chờ <code>Wi-Fi connected</code>, tiếp theo là <code>ESP32 connected</code>. Trang này sẽ hiện <strong>Có báo cáo mới</strong>. Giữ kín token và không dán vào mã nguồn công khai.</li><li>Với chế độ Demo, <a href="#simulation">mở Mô phỏng giao thông</a>, nạp ví dụ và nhấn Kết nối Wokwi. Ứng dụng chờ báo cáo rồi tự liên kết. Nhấn Phát để hiển thị pha đèn. Với chế độ Hàng đợi, thêm lệnh trong mục Điều khiển &amp; quản lý thiết bị.</li></ol><p>Kết nối chưa thành công: kiểm tra gateway đã bật, địa chỉ backend có thể truy cập, CA HTTPS và cấu hình Serial. Nút Tải lại thiết bị kiểm tra báo cáo thật từ ESP32.</p><a href="https://docs.wokwi.com/guides/esp32-wifi" target="_blank" rel="noopener noreferrer">Hướng dẫn mạng chính thức của Wokwi</a>`;
+  guide.innerHTML = `<summary>Hướng dẫn từng bước kết nối mạch ESP32 trên Wokwi (5 bước)</summary><ol><li><strong>Chọn mạng trước khi tạo cấu hình.</strong>Mở Đăng ký thiết bị và chọn đường kết nối.</li><li><strong>Chọn thiết bị.</strong> Dùng mã đã lưu cho ESP32 hiện có và cập nhật địa chỉ máy chủ và CA khi chuyển giữa ngrok và Cloudflare. Nếu mất mã, chọn “Tạo lại mã kết nối”. Với thiết bị mới, chọn Demo để theo dõi tối đa 4 nhóm đèn hoặc Hàng đợi để chuyển giữa 2 nhóm đèn trực tiếp và lệnh thủ công.</li><li><a href="https://wokwi.com/projects/new/esp32" target="_blank" rel="noopener noreferrer">Mở dự án ESP32 trên Wokwi</a>. Dùng các tệp được duy trì cùng phiên bản ứng dụng:<div id="embedded-template-files">${['sketch.ino','StrictController.h','MirrorController.h','diagram.json','libraries.txt'].map(name => `<button type="button" data-template="${name}">Tải ${name}</button>`).join('')}</div></li><li>Dán cấu hình JSON trên một dòng vào Serial Monitor (115200 baud) rồi nhấn Enter. Sau khi khởi động lại, chờ <code>Wi-Fi connected</code>, tiếp theo là <code>ESP32 connected</code>. Trang này sẽ hiện <strong>Có báo cáo mới</strong>. Giữ kín token và không dán vào mã nguồn công khai.</li><li><a href="#simulation">Mở Mô phỏng giao thông</a>, nạp kịch bản hoặc mô hình AI rồi chọn thiết bị ở <strong>Đầu ra ESP32</strong>. Nhấn <strong>Gửi trực tiếp đến ESP32</strong> rồi <strong>Phát</strong>. Với chế độ Hàng đợi, chờ hết chu kỳ mặc định. Nhấn <strong>Ngắt liên kết</strong> để dùng lại lệnh thủ công.</li></ol><p>Kết nối chưa thành công: kiểm tra gateway đã bật, địa chỉ backend có thể truy cập, CA HTTPS và cấu hình Serial. Nút Tải lại thiết bị kiểm tra báo cáo thật từ ESP32.</p><a href="https://docs.wokwi.com/guides/esp32-wifi" target="_blank" rel="noopener noreferrer">Hướng dẫn mạng chính thức của Wokwi</a>`;
   outer.querySelector('summary')!.after(guide);
   const registration = document.createElement('details'); registration.className = 'embedded-registration';
   registration.innerHTML = `<summary>+ Đăng ký thiết bị</summary>
@@ -276,9 +276,7 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
   const credentials = (data: DeviceCredentials, target: { server: string; ca: string }) => {
     output.value = connectionJson(target.server, data, target.ca);
     credentialDeviceId = data.deviceId;
-    if (data.controllerMode === 'simulation_mirror') {
-      try { sessionStorage.setItem('smart-traffic.wokwi-device', data.deviceId); } catch { /* Serial credentials must still be displayed. */ }
-    }
+    try { sessionStorage.setItem('smart-traffic.wokwi-device', data.deviceId); } catch { /* Keep the JSON visible. */ }
     registration.open = true;
     host.querySelector<HTMLElement>("#embedded-credentials")!.hidden = false;
     host.querySelector<HTMLElement>("#embedded-credentials")!.scrollIntoView({ block: "center" });
@@ -316,7 +314,7 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
       if (!card) continue;
       const state = device.reported;
       const mirror = device.controller_mode === "simulation_mirror";
-      card.querySelector<HTMLFormElement>("[data-enqueue]")!.hidden = mirror;
+      card.querySelector<HTMLFormElement>("[data-enqueue]")!.hidden = mirror || Boolean(device.simulation_link);
       card.querySelector<HTMLElement>("[data-unlink]")!.hidden =
         !device.simulation_link;
       const phaseNames: Record<string, string> = {
@@ -330,7 +328,9 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
       const localPhase = local?.phase === 'clearance' ? 'Đỏ toàn phần'
         : `${moving} ${local?.phase === 'yellow' ? 'vàng' : 'xanh'}`;
       const waiting = device.commands.find(c => c.status === 'offered' || c.status === 'queued');
-      card.querySelector("[data-telemetry]")!.textContent = mirror
+      card.querySelector("[data-telemetry]")!.textContent = device.simulation_link && !mirror
+        ? `Đã liên kết với mô phỏng · ${!device.online ? 'ngoại tuyến' : local ? 'đang hoàn tất chu kỳ mặc định' : 'nhận pha đèn trực tiếp'}. Ngắt liên kết để gửi lệnh thủ công.`
+        : mirror
         ? `Demo Native · ${device.enabled ? (device.online ? "có báo cáo mới" : "báo cáo cũ / ngoại tuyến") : "đã tắt"} · ${device.simulation_link ? "đã liên kết · nhóm " + device.simulation_link.groups.map((g) => g + 1).join(", ") : "chưa liên kết mô phỏng"} · ${((state as any)?.phases || []).map((phase: number, i: number) => `Cụm ${'ABCD'[i]}: ${signalName(phase)}`).join(' · ') || "chưa có báo cáo đèn"}`
         : !device.enabled
           ? "Thiết bị đã tắt trên máy chủ. Pha đã nhận vẫn hoàn tất theo timer cục bộ."
@@ -423,7 +423,7 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
             .querySelector(`[data-esp="${device.id}"] .device-controls`)!
             .insertAdjacentHTML(
               "beforeend",
-              `<button type="button" data-unlink="${device.id}" hidden>Gỡ liên kết mô phỏng</button><button type="button" data-enabled="${device.id}"></button><button type="button" data-cancel="${device.id}">Hủy các pha chưa gửi đến ESP32</button><button type="button" data-device-history="${device.id}">Lịch sử quản lý thiết bị</button><p class="muted">Hủy chỉ áp dụng cho lệnh chưa gửi. Pha đã gửi, timer đang chạy, vàng và đỏ toàn phần giữ nguyên.</p><ol data-device-events></ol>
+              `<button type="button" data-live-device="${device.id}">Chọn cho mô phỏng</button><button type="button" data-unlink="${device.id}" hidden>Gỡ liên kết mô phỏng</button><button type="button" data-enabled="${device.id}"></button><button type="button" data-cancel="${device.id}">Hủy các pha chưa gửi đến ESP32</button><button type="button" data-device-history="${device.id}">Lịch sử quản lý thiết bị</button><p class="muted">Hủy chỉ áp dụng cho lệnh chưa gửi. Pha đã gửi, timer đang chạy, vàng và đỏ toàn phần giữ nguyên.</p><ol data-device-events></ol>
               <button type="button" class="danger" data-delete-device="${device.id}">Xóa thiết bị</button>`,
             );
       updateTelemetry();
@@ -541,9 +541,17 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
   }
   host.addEventListener("click", async (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
-      "[data-rotate],[data-enabled],[data-cancel],[data-device-history],[data-unlink],[data-delete-device]",
+      "[data-rotate],[data-enabled],[data-cancel],[data-device-history],[data-live-device],[data-unlink],[data-delete-device]",
     );
     if (!button) return;
+    if (button.dataset.liveDevice) {
+      const selected = devices.find(d => d.id === button.dataset.liveDevice);
+      if (!selected?.enabled) { report('Hãy bật thiết bị trước khi chọn.'); return; }
+      sessionStorage.setItem('smart-traffic.wokwi-device', selected.id);
+      window.dispatchEvent(new CustomEvent('traffic-device-selected', { detail: selected.id }));
+      report(`Đã chọn ${selected.name}. Trong Mô phỏng giao thông, nhấn “Gửi trực tiếp đến ESP32” để liên kết.`);
+      return;
+    }
     if (button.dataset.deleteDevice) {
       const device = devices.find(d => d.id === button.dataset.deleteDevice);
       if (device) await deleteDevice(device, button);
@@ -552,7 +560,7 @@ export function mountEmbedded(parent: HTMLElement, api: Api) {
     const target = button.dataset.rotate ? validateConnection() : undefined;
     if (button.dataset.rotate && !target) return;
     if (button.dataset.rotate && !await confirmAction('Tạo lại mã kết nối?', 'Mã hiện tại sẽ hết hiệu lực. Bạn cần cập nhật cấu hình trên ESP32 bằng mã mới được hiển thị một lần.', 'Tạo lại mã')) return;
-    if (button.dataset.unlink && !await confirmAction('Gỡ liên kết mô phỏng?', 'Thiết bị sẽ không còn nhận pha từ lần chạy này và trở về trạng thái giữ đỏ khi không có nguồn dữ liệu.', 'Gỡ liên kết')) return;
+    if (button.dataset.unlink && !await confirmAction('Gỡ liên kết mô phỏng?', 'Thiết bị sẽ ngừng nhận pha mô phỏng. Chế độ Demo giữ đỏ và chế độ Hàng đợi trở về chu kỳ mặc định.', 'Gỡ liên kết')) return;
     if (disposed) return;
     button.disabled = true;
     try {

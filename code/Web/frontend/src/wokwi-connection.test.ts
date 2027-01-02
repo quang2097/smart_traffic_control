@@ -20,8 +20,23 @@ test('disabled boards, conflicting mappings and other run bindings are blocked',
   assert.equal(planWokwiConnection(run, true, { ...device, simulation_link: { runId: 'another-run', source: 'server' } }, [0, 1, 2, 3], now).state, 'blocked');
   assert.equal(planWokwiConnection(run, true, { ...device, simulation_link: { runId: run.id, source: 'server' } }, [0, 1, 2, 3], now).state, 'linked');
 });
-test('missing, finished or local runs cannot start automatic server linking', () => {
+test('local simulations can publish with a client link, and server runs cannot take one over', () => {
+  assert.equal(planWokwiConnection(run, false, device, [0, 1], now).state, 'ready');
+  const local = { ...device, simulation_link: { runId: run.id, source: 'client' } };
+  assert.equal(planWokwiConnection(run, false, local, [0, 1], now).state, 'linked');
+  assert.equal(plan(local).state, 'blocked');
+});
+test('a queue board must report live support, have two outputs and finish manual commands first', () => {
+  const old = { ...device, controller_mode: 'queue' };
+  const live = { ...old, reported: { liveCapable: true } };
+  assert.equal(plan(old, [0,1]).state, 'blocked');
+  assert.equal(plan(live, [0,1]).state, 'ready');
+  assert.equal(plan(live).state, 'blocked');
+  assert.equal(plan({ ...live, reported: { ...live.reported, activeId: 9 } }, [0,1]).state, 'blocked');
+  for (const status of ['queued','offered','started'])
+    assert.equal(plan({ ...live, commands: [{ status }] }, [0,1]).state, 'blocked');
+});
+test('missing and finished runs cannot start automatic server linking', () => {
   assert.equal(planWokwiConnection(undefined, true, device, [0, 1], now).state, 'blocked');
-  assert.equal(planWokwiConnection(run, false, device, [0, 1], now).state, 'blocked');
   assert.equal(planWokwiConnection({ ...run, state: { ...run.state, done: true } }, true, device, [0, 1], now).state, 'blocked');
 });

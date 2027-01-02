@@ -151,13 +151,18 @@ Waiting time means cumulative stopped seconds per observed vehicle, including co
 
 ## Connect one ESP32
 
-Follow **Quản lý → Bộ điều khiển ESP32**: choose the network path, create a Demo device, open the linked Wokwi ESP32 project, download the five maintained source/circuit files and paste the private one-line configuration into Serial Monitor. The template uses this repository's `sketch.ino`, `StrictController.h`, `MirrorController.h`, `diagram.json` and `libraries.txt`; no separately published project ID is required.
+In **Quản lý → Bộ điều khiển ESP32**, use **Chọn cho mô phỏng** to remember an existing board in this tab. Keep its registration, mode and private JSON. If a queue device needs a firmware update, rebuild the local Wokwi project or update `sketch.ino` and `StrictController.h` in the browser project, then restart Wokwi.
+
+For a new board, choose the network path, create a Demo device, open the linked Wokwi ESP32 project and download the five maintained files (`sketch.ino`, `StrictController.h`, `MirrorController.h`, `diagram.json` and `libraries.txt`). Paste the private one-line configuration into Serial Monitor.
 
 The browser Public Gateway needs a public backend. For local access in the browser, the Private Gateway requires a paid plan and a separate gateway application. The VS Code extension includes its own local gateway. Both local options use `http://host.wokwi.internal:3000`. For custom HTTPS servers supply the verified root CA PEM. See [Wokwi networking](https://docs.wokwi.com/guides/esp32-wifi).
 
-In **Mô phỏng giao thông**, load the example using server computation, choose your ESP32 and click **Kết nối Wokwi**. You can click before Wokwi starts: the application waits for the first fresh report, then creates the connection automatically. **Hủy chờ kết nối** cancels the wait. The prepared fixed-timing example works without an AI model; a loaded AI model uses the same connection flow. Clusters A–D default to groups 1–4, with mapping available in the setup details. An existing device/run connection is never silently replaced.
+1. In **Mô phỏng giao thông**, load a fixed-timing scenario or use **Nạp mô hình AI** with a compatible map. For a two-group, four-camera model, choose **Ngã tư mẫu · 2 nhóm đèn · 4 camera**.
+2. Under **Đầu ra ESP32**, check the selected board. Verify the mapping in **Thiết lập và ghép nhóm đèn**. Queue devices use A for north–south and B for east–west. Demo devices support up to four groups.
+3. Click **Gửi trực tiếp đến ESP32**, then **Phát**. If Wokwi has yet to report, the website waits for it. **Hủy chờ kết nối** cancels the wait. Queue devices must finish pending commands before linking and complete the current default phase cycle before showing live colors. Manual commands are locked while linked.
+4. Compare the simulation colors with the reported lamp colors. **Tạm dừng** requests all red and keeps the link. Use **Ngắt liên kết** before switching devices or returning to the queue and default timer.
 
-Native expected colors and named device-reported clusters appear together. Press **Phát** to send phases; **Ngắt kết nối** removes the binding, and closing the simulation also removes it. Traffic time is simulated; report age uses real time. Stale reports show unavailable output. Pause, completion and source loss request all red; network/report delays still apply. Standard backend startup prepares the required tables automatically; `.\Setup-Database.ps1` is also available for standalone setup.
+Live output follows the current run, including local computation at 1× speed. Keep the simulation open while sending. Report age uses real time. Completion and loss of the live source request all red. Allow for network delay and the board's clearance interval. Standard backend startup prepares the required tables automatically.
 
 ## Release rehearsal
 

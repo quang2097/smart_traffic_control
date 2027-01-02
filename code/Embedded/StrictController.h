@@ -182,6 +182,8 @@ public:
 
     void begin(uint64_t now, bool configured) {
         local.begin();
+        live = false;
+        resumeAt = 0;
         lastAccepted = now;
         enabled = configured;
         queueEmpty = false;
@@ -189,6 +191,10 @@ public:
     }
 
     void accepted(uint64_t now, bool empty) {
+        if (live) {
+            live = false;
+            resumeAt = now + clearanceSeconds * 1000ULL;
+        }
         lastAccepted = now;
         enabled = true;
         queueEmpty = empty;
@@ -196,6 +202,14 @@ public:
 
     // Disabled or revoked devices must stay red once the current phase ends.
     void inhibit() { enabled = false; }
+
+    // Never cut a local phase short. A linked, paused simulation owns the
+    // outputs too, so losing snapshots must not start the default cycle.
+    void requestLive() { live = true; inhibit(); }
+    bool liveRequested() const { return live; }
+    bool mirroring(const StrictController& queue) const {
+        return live && !active() && !queue.active.id;
+    }
 
     bool active() const { return local.phase != Phase::Waiting; }
 
@@ -215,6 +229,7 @@ public:
             local.tick(ms);
             if (active()) return;
         }
+        if (mirroring(queue) || now < resumeAt) return;
         queue.tick(ms);
         if (queue.active.id) {
             nextRedNS = !queue.active.redNorthSouth;
@@ -232,6 +247,8 @@ public:
 
 private:
     StrictController local;
+    bool live = false;
+    uint64_t resumeAt = 0;
     uint64_t lastAccepted = 0;
     bool enabled = false;
     bool queueEmpty = false;

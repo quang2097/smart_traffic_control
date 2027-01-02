@@ -169,7 +169,7 @@ export function embeddedMirrorAdmin() {
       await client.query("BEGIN");
       const device = (
         await client.query(
-          "SELECT id FROM embedded_devices WHERE id=$1 AND enabled=true AND controller_mode='simulation_mirror' FOR UPDATE",
+          "SELECT id,controller_mode,reported,last_seen FROM embedded_devices WHERE id=$1 AND enabled=true FOR UPDATE",
           [deviceId],
         )
       ).rows[0];
@@ -178,6 +178,31 @@ export function embeddedMirrorAdmin() {
         res
           .status(409)
           .json({ message: "Choose an enabled simulation mirror device." });
+        return;
+      }
+      // Queue firmware must explicitly support the live protocol. Lock the same
+      // device row used by enqueue and exchange before checking pending commands.
+      if (device.controller_mode === "queue") {
+        if (req.body.queueLive !== true || device.reported?.liveCapable !== true ||
+            !device.last_seen || Date.now() - new Date(device.last_seen).getTime() >= 10000 ||
+            groups.length !== 2) {
+          await client.query("ROLLBACK");
+          res.status(409).json({ message: "Cần ESP32 trực tuyến có firmware hỗ trợ phát trực tiếp và hai nhóm đèn." });
+          return;
+        }
+        const queued = await client.query(
+          "SELECT 1 FROM embedded_commands WHERE device_id=$1 AND status IN ('queued','offered','started') LIMIT 1",
+          [deviceId],
+        );
+        if (queued.rowCount || device.reported.phase !== "waiting" || device.reported.activeId != null) {
+          await client.query("ROLLBACK");
+          res.status(409).json({ message: "Đợi ESP32 hoàn tất các lệnh trong hàng đợi trước khi phát trực tiếp." });
+          return;
+        }
+      }
+      if (session && (runtime.sessions.get(runId) !== session || session.state.done)) {
+        await client.query("ROLLBACK");
+        res.status(409).json({ message: "Lần chạy đã đóng hoặc kết thúc." });
         return;
       }
       // Explicitly unlink before replacing a binding. Prevent two admin tabs from

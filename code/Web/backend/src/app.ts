@@ -71,7 +71,13 @@ export const app = express();
 app.disable("x-powered-by");
 // Local video selections use object URLs. Library videos stream from this origin.
 app.use(helmet({
-  contentSecurityPolicy: { directives: { mediaSrc: ["'self'", "blob:"] } },
+  contentSecurityPolicy: {
+    directives: {
+      mediaSrc: ["'self'", "blob:"],
+      // Local computation posts to the authenticated simulation companion.
+      connectSrc: ["'self'", "http://127.0.0.1:8766/simulation/"],
+    },
+  },
 }));
 // A tunnel is a separate same-origin website. Trust only its active address.
 function requestOrigins(req: Request) {

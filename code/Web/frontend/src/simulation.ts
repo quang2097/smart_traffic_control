@@ -312,9 +312,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     if (!r.ok) throw new Error(data.message || "Companion không phản hồi.");
     return data;
   }
-  const fleet =
-    role === "admin"
-      ? mountSimulationFleet(host, {
+  const fleet = mountSimulationFleet(host, {
           run: () => run,
           server: () => serverMode,
           playing: () => playing,
@@ -340,11 +338,13 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
               controls();
             }
           },
-        })
-      : { linked: () => false, dispose: async () => {} };
+        });
   const layout = document.createElement('div'); layout.className = 'demo-live-layout';
   viewer.before(layout); layout.append(viewer);
-  const insights = mountInsights(layout, { run: () => run, server: () => serverMode, playing: () => playing });
+  const insights = mountInsights(layout, {
+    run: () => run, server: () => serverMode, playing: () => playing,
+    connect: fleet.connect, disconnect: fleet.disconnect, onLinkChange: () => controls(),
+  });
   let hoveredGroup: number | null = null;
   let hoverSource: 'panel' | 'canvas' | null = null;
   const syncHoverCards = () => {
@@ -784,7 +784,7 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
   async function changeController(controller: Controller) {
     if (setupBusy || comparison.busy()) return;
     const previous = run?.id;
-    if (run && (run.state.time > 0 || playing || fleet.linked())) {
+    if (run && (run.state.time > 0 || playing || fleet.linked() || insights.linked())) {
       if (!await confirmSimulationAction('Đổi bộ điều khiển?', 'Lần chạy mới bắt đầu từ 0 giây trên bản đồ đã chọn. Nếu có thiết bị đang liên kết, hãy liên kết lại sau khi đổi.', 'Đổi bộ điều khiển')) return;
       if (disposed || previous !== run?.id) return;
     }
@@ -1001,9 +1001,11 @@ export function mountSimulation(host: HTMLElement, role: "admin" | "user") {
     }
     if (playing) {
       pause();
+      insights.update();
       return;
     }
     playing = true;
+    insights.update();
     clock = performance.now();
     el("sim-play").textContent = "Tạm dừng";
   };

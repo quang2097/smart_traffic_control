@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { pool } from "./db.js";
 import { digest, newToken } from "./security.js";
 import { embeddedMirrorAdmin, mirrorExchange } from "./embedded-mirror.js";
-import { forgetMirror } from "./simulation-mirror.js";
+import { forgetMirror, mirrorPacket, validPhases } from "./simulation-mirror.js";
 import { activeTunnel } from "./quick-tunnel.js";
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -34,6 +34,14 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
     // The default timer also runs online between commands. A local cycle
     // never acknowledges a command on the server.
     const local = body.fallback;
+    const liveCapable = body.liveCapable === true;
+    const livePhases = body.livePhases;
+    if (livePhases !== undefined && (!liveCapable || local !== undefined ||
+        body.phase !== "waiting" || !Array.isArray(livePhases) ||
+        livePhases.length !== 2 || !validPhases(livePhases))) {
+      res.status(400).json({ message: "Invalid live lamp report." });
+      return;
+    }
     if (local !== undefined && (
       !local || body.phase !== "waiting" || body.activeId !== null || body.remainingMs !== 0 ||
       !["green", "yellow", "clearance"].includes(local.phase) ||
@@ -137,7 +145,10 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
           [device.id, body.activeId],
         );
       }
-      const next = (
+      const link = liveCapable
+        ? (await client.query("SELECT id FROM embedded_simulation_links WHERE device_id=$1", [device.id])).rows[0]
+        : undefined;
+      const next = link ? undefined : (
         await client.query(
           "SELECT * FROM embedded_commands WHERE device_id=$1 AND status IN ('queued','offered') AND ($2::integer IS NULL OR id<>$2) ORDER BY id LIMIT 1",
           [device.id, body.activeId],
@@ -158,6 +169,8 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
             activeId: body.activeId,
             completedId: body.completedId,
             remainingMs: body.remainingMs,
+            ...(liveCapable && { liveCapable: true }),
+            ...(livePhases && { phases: livePhases }),
             ...(local && { fallback: {
               phase: local.phase, redAxis: local.redAxis, remainingMs: local.remainingMs,
             } }),
@@ -165,7 +178,11 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
         ],
       );
       await client.query("COMMIT");
-      res.json({ protocol: 1, next: command(next), pollMs: 1000 });
+      // A linked but paused or stale source still owns the lamps. Its null
+      // snapshot means all-red, whereas an absent live field resumes the queue.
+      res.json(link
+        ? { protocol: 1, next: null, pollMs: 250, live: mirrorPacket(device.id, link.id) }
+        : { protocol: 1, next: command(next), pollMs: 1000 });
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -461,6 +478,11 @@ export function embeddedRouter(sessionToken: (req: Request) => string) {
           return;
         }
         res.json({ command: command(existing), duplicate: true });
+        return;
+      }
+      if ((await client.query("SELECT 1 FROM embedded_simulation_links WHERE device_id=$1", [device.id])).rowCount) {
+        await client.query("ROLLBACK");
+        res.status(409).json({ message: "Ngắt phát trực tiếp từ mô phỏng trước khi gửi lệnh thủ công." });
         return;
       }
       const last = (

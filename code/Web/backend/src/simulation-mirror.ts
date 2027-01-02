@@ -63,7 +63,7 @@ export function validMirrorFrame(frame: Frame) {
     )
   );
 }
-function validPhases(phases: number[]) {
+export function validPhases(phases: number[]) {
   return (
     phases.every((p) => [0, 1, 2].includes(p)) &&
     phases.filter((p) => p === 2).length <= 1 &&
